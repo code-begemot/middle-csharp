@@ -1,4 +1,5 @@
 @middle_csharp_HostAddress = http://localhost:5027
+@adminPassword = <пароль из AdminSeed:Password>
 
 # Перед запуском поднимите PostgreSQL: docker compose up -d
 # Данные сохраняются в volume и переживают перезапуск приложения.
@@ -13,15 +14,15 @@ Content-Type: application/json
 }
 
 ### Вход администратора (создан сидингом AdminSeed): 200 OK и accessToken
-# Задайте пароль заранее:
-# dotnet user-secrets set "AdminSeed:Password" "ChangeMe!2026-Seed" --project src/MiddleCsharp.Presentation
+# Задайте пароль заранее и подставьте его в @adminPassword:
+# dotnet user-secrets set "AdminSeed:Password" "<пароль не короче 12 символов>" --project src/MiddleCsharp.Presentation
 # @name adminLogin
 POST {{middle_csharp_HostAddress}}/auth/login
 Content-Type: application/json
 
 {
   "login": "admin",
-  "password": "ChangeMe!2026-Seed"
+  "password": "{{adminPassword}}"
 }
 
 ### Вход пользователя
@@ -51,8 +52,8 @@ Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 {
   "title": "Meeting",
   "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00",
-  "endAt": "2030-01-10T11:00:00",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
   "totalSeats": 3
 }
 
@@ -63,8 +64,8 @@ Content-Type: application/json
 {
   "title": "Meeting",
   "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00",
-  "endAt": "2030-01-10T11:00:00",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
   "totalSeats": 3
 }
 
@@ -76,8 +77,8 @@ Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 {
   "title": "Meeting",
   "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00",
-  "endAt": "2030-01-10T11:00:00",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
   "totalSeats": 3
 }
 
@@ -100,8 +101,8 @@ Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 {
   "title": "Meeting (updated)",
   "description": "Sprint planning v2",
-  "startAt": "2030-01-10T10:00:00",
-  "endAt": "2030-01-10T12:00:00"
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T12:00:00Z"
 }
 
 ### Удалить событие с токеном User: 403 Forbidden
@@ -140,8 +141,8 @@ Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 {
   "title": "Meeting (updated)",
   "description": "Sprint planning v2",
-  "startAt": "2030-01-10T10:00:00",
-  "endAt": "2030-01-10T12:00:00"
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T12:00:00Z"
 }
 
 ### Удалить событие: только Admin
