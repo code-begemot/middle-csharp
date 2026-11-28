@@ -14,8 +14,11 @@
 git clone https://github.com/code-begemot/middle-csharp.git
 cd middle-csharp
 docker compose up -d
+dotnet user-secrets set "Jwt:Secret" "<случайная строка не короче 32 символов>" --project src/MiddleCsharp.Presentation
 dotnet run --project src/MiddleCsharp.Presentation
 ```
+
+Секрет JWT обязателен: приложение проверяет его при старте и без него не запускается. Пароль администратора (`AdminSeed:Password`) опционален — без него API запускается, но первый администратор не создаётся; подробности в разделе «Настройка».
 
 Перед запуском приложения PostgreSQL должен быть готов принимать подключения. `docker compose up -d` поднимает контейнер `middle-csharp-postgres` с healthcheck; проверить состояние можно командой:
 
@@ -99,7 +102,7 @@ dotnet test tests/MiddleCsharp.Presentation.Tests/MiddleCsharp.Presentation.Test
 |---|---|---|
 | `MiddleCsharp.Domain` | доменные сущности `Event`/`Booking`/`User`, перечисления `BookingStatus`/`UserRole`, `EventConstraints`, `UserConstraints`, доменные исключения | ни от чего |
 | `MiddleCsharp.Application` | use cases (`EventService`, `BookingService`, `UserService`), команды (`CreateEventCommand`, `UpdateEventCommand`), порты (`IEventRepository`, `IBookingRepository`, `IUserRepository`, `IUnitOfWork`, `ISeatReservationLock`, `IPasswordHasher`, `ITokenGenerator`), DTO, настройки, фоновая обработка | только `Domain` |
-| `MiddleCsharp.Infrastructure` | адаптеры портов: `AppDbContext`, конфигурации Fluent API, репозитории, `UnitOfWork`, `Sha256PasswordHasher`, `JwtTokenGenerator`, миграции, design-time фабрика | `Application`, `Domain` |
+| `MiddleCsharp.Infrastructure` | адаптеры портов: `AppDbContext`, конфигурации Fluent API, репозитории, `UnitOfWork`, `Pbkdf2PasswordHasher`, `JwtTokenGenerator`, миграции, design-time фабрика | `Application`, `Domain` |
 | `MiddleCsharp.Presentation` | контроллеры, HTTP-маппинг (`GetEventsQuery`), JWT-аутентификация и claims, middleware ошибок, фильтр Problem Details, composition root | `Application`, `Domain`, `Infrastructure` |
 
 Правила направления зависимостей:
@@ -218,7 +221,7 @@ dotnet user-secrets set "Jwt:Secret" "<случайная строка не ко
 
 В продакшене секрет передаётся только через окружение или хранилище секретов.
 
-Первый администратор создаётся при старте, если заданы оба параметра:
+Логин администратора задан в `appsettings.json`; чтобы включить сидинг, задайте пароль:
 
 ```json
 "AdminSeed": {
@@ -231,7 +234,7 @@ dotnet user-secrets set "AdminSeed:Password" "ChangeMe!2026-Seed" \
   --project src/MiddleCsharp.Presentation
 ```
 
-Пароль сидинга — не короче 12 символов. Если администратор уже существует, или логин занят обычным пользователем, сидинг ничего не делает и пишет предупреждение в лог. Чтобы выдать роль вручную:
+Пароль сидинга — не короче 12 символов. Без `AdminSeed:Password` приложение запускается, но администратор не создаётся: сидинг выключен, в лог пишется предупреждение. Если администратор уже существует, или логин занят обычным пользователем, сидинг ничего не делает и также пишет предупреждение в лог. Чтобы выдать роль вручную:
 
 ```sql
 UPDATE users SET role = 'Admin' WHERE login = 'admin';
@@ -704,7 +707,7 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 | JWT-аутентификация | `Microsoft.AspNetCore.Authentication.JwtBearer` в Presentation, `UseAuthentication()`/`UseAuthorization()`, claims `sub`/`name`/`role` |
 | Защита эндпоинтов | создание, изменение и удаление событий — `[Authorize(Roles = "Admin")]`; бронирование, чтение и отмена брони — `[Authorize]`; без токена `401`, без роли `403` |
 | Swagger | кнопка **Authorize** с Bearer-схемой; требование токена проставляется только защищённым операциям |
-| Тесты | 172 юнит-теста, 44 теста Presentation и 52 интеграционных (268 всего); покрыты новые правила, авторизация, PBKDF2, сидинг администратора, уникальность логина без учёта регистра и гонка регистрации |
+| Тесты | 173 юнит-теста, 44 теста Presentation и 52 интеграционных (269 всего); покрыты новые правила, авторизация, PBKDF2, сидинг администратора, уникальность логина без учёта регистра и гонка регистрации |
 
 ## Тесты
 
@@ -750,7 +753,7 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 - `UserRepository`: добавление, поиск по логину, уникальность логина на PostgreSQL без учёта регистра, проверка наличия администратора; нарушение уникального индекса приходит как `DuplicateKeyException`;
 - каскадное удаление на уровне схемы PostgreSQL проверяется отдельным тестом.
 
-Всего 268 тестов: 172 юнит-теста в `MiddleCsharp.Tests`, 44 HTTP-теста в `MiddleCsharp.Presentation.Tests` и 52 интеграционных.
+Всего 269 тестов: 173 юнит-теста в `MiddleCsharp.Tests`, 44 HTTP-теста в `MiddleCsharp.Presentation.Tests` и 52 интеграционных.
 
 Юнит-тесты написаны по принципу AAA (Arrange-Act-Assert). Каждый тест получает `TestApplication` с уникальной InMemory-базой, поэтому тесты не влияют друг на друга. Конкурентные тесты создают отдельный scope и отдельный `AppDbContext` на каждый параллельный запрос. Тест параллельной обработки не измеряет миллисекунды: `DelayTrackingTimeProvider` считает одновременно запущенные задержки и проверяет пик.
 

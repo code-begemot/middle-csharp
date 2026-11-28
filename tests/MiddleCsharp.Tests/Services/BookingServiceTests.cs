@@ -93,7 +93,7 @@ public class BookingServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateBookingAsync_EventAlreadyStarted_ThrowsValidation()
+    public async Task CreateBookingAsync_EventAlreadyStarted_ThrowsEventAlreadyStarted()
     {
         // Arrange
         var pastEvent = await EventService.CreateAsync(TestData.NewCreateCommand(
@@ -110,7 +110,7 @@ public class BookingServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateBookingAsync_EventStartingRightNow_ThrowsValidation()
+    public async Task CreateBookingAsync_EventStartingRightNow_ThrowsEventAlreadyStarted()
     {
         // Arrange
         var startingEvent = await EventService.CreateAsync(TestData.NewCreateCommand(

@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MiddleCsharp.Presentation</RootNamespace>
+    <UserSecretsId>37decb7f-fec0-467b-b57d-e9e03cb003a0</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

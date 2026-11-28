@@ -24,15 +24,6 @@ Content-Type: application/json
   "password": "ChangeMe!2026-Seed"
 }
 
-### Регистрация обычного пользователя: роль User по умолчанию
-POST {{middle_csharp_HostAddress}}/auth/register
-Content-Type: application/json
-
-{
-  "login": "alice",
-  "password": "secret123"
-}
-
 ### Вход пользователя
 # @name userLogin
 POST {{middle_csharp_HostAddress}}/auth/login

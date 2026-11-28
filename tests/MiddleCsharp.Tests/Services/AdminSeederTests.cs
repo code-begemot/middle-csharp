@@ -60,6 +60,20 @@ public class AdminSeederTests
     }
 
     [Fact]
+    public async Task SeedAsync_LoginWithoutPassword_SkipsSeeding()
+    {
+        // Arrange
+        using var app = CreateApplication(new AdminSeedOptions { Login = SeedLogin });
+
+        // Act
+        await app.Get<AdminSeeder>().SeedAsync();
+
+        // Assert
+        Assert.Null(await app.Get<IUserRepository>().GetByLoginAsync(SeedLogin));
+        Assert.False(await app.Get<IUserRepository>().AnyAdminAsync());
+    }
+
+    [Fact]
     public async Task SeedAsync_LoginTakenByRegularUser_DoesNotPromoteOrDuplicate()
     {
         // Arrange

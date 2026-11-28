@@ -40,7 +40,16 @@ internal sealed class AdminSeeder
     {
         if (!_options.IsConfigured)
         {
-            _logger.LogDebug("Admin seed is not configured; skipping");
+            if (!string.IsNullOrWhiteSpace(_options.Login))
+            {
+                _logger.LogWarning(
+                    "AdminSeed:Password is not set; the API starts without an administrator");
+            }
+            else
+            {
+                _logger.LogDebug("Admin seed is not configured; skipping");
+            }
+
             return;
         }
 

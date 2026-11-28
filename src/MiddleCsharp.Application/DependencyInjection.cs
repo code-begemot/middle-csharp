@@ -28,9 +28,9 @@ public static class DependencyInjection
             .AddOptions<AdminSeedOptions>()
             .Bind(configuration.GetSection(AdminSeedOptions.SectionName))
             .Validate(
-                options => options.IsConfigured ||
-                           (string.IsNullOrEmpty(options.Login) && string.IsNullOrEmpty(options.Password)),
-                "AdminSeed:Login and AdminSeed:Password must be set together.")
+                options => string.IsNullOrWhiteSpace(options.Password) ||
+                           !string.IsNullOrWhiteSpace(options.Login),
+                "AdminSeed:Login must be set when AdminSeed:Password is provided.")
             .Validate(
                 options => !options.IsConfigured ||
                            options.Login.Trim().Length >= UserConstraints.LoginMinLength,
