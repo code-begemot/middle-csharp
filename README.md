@@ -1,6 +1,6 @@
 # Middle C# — Events & Bookings API
 
-Учебный проект: REST API для управления событиями и бронированиями на ASP.NET Core (.NET 10). Второй спринт добавил фильтрацию и пагинацию событий, глобальную обработку ошибок и юнит-тесты. Третий спринт добавил бронирования с фоновой обработкой заявок. Четвёртый спринт добавил ограничение мест на событии, защиту от овербукинга и параллельную обработку броней. Пятый спринт заменил хранение данных в памяти на PostgreSQL через Entity Framework Core. Шестой спринт перевёл схему базы данных на миграции EF Core, выделил репозитории и добавил интеграционные тесты с PostgreSQL в Testcontainers. Седьмой спринт разбил решение на четыре слоя по принципам чистой архитектуры: Domain, Application, Infrastructure и Presentation. Восьмой спринт добавил пользователей, роли, JWT-аутентификацию, владельцев броней и доменные правила отмены и лимита активных броней.
+Учебный проект: REST API для управления событиями и бронированиями на ASP.NET Core (.NET 10). Второй спринт добавил фильтрацию и пагинацию событий, глобальную обработку ошибок и юнит-тесты. Третий спринт добавил бронирования с фоновой обработкой заявок. Четвёртый спринт добавил ограничение мест на событии, защиту от овербукинга и параллельную обработку броней. Пятый спринт заменил хранение данных в памяти на PostgreSQL через Entity Framework Core. Шестой спринт перевёл схему базы данных на миграции EF Core, выделил репозитории и добавил интеграционные тесты с PostgreSQL в Testcontainers. Седьмой спринт разбил решение на четыре слоя по принципам чистой архитектуры: Domain, Application, Infrastructure и Presentation. Восьмой спринт добавил пользователей, роли, JWT-аутентификацию, владельцев броней и доменные правила отмены и лимита активных броней; первый администратор создаётся сидингом из конфигурации, пароли хранятся PBKDF2-хешем, а повысить себя до `Admin` через регистрацию нельзя.
 
 ## Требования
 
@@ -119,7 +119,7 @@ dotnet test tests/MiddleCsharp.Presentation.Tests/MiddleCsharp.Presentation.Test
 | Метод | Путь | Описание | Доступ | Успех | Ошибки |
 |---|---|---|---|---|---|
 | POST | `/auth/register` | Зарегистрировать пользователя | без токена | `204 No Content` | `400`, `500` |
-| POST | `/auth/login` | Получить JWT по логину и паролю | без токена | `200 OK` | `400`, `500` |
+| POST | `/auth/login` | Получить JWT по логину и паролю | без токена | `200 OK` | `400`, `401`, `500` |
 | GET | `/events` | Список событий с фильтрацией и пагинацией | без токена | `200 OK` | `400`, `500` |
 | GET | `/events/{id}` | Событие по id | без токена | `200 OK` | `404`, `500` |
 | POST | `/events` | Создать событие | `Admin` | `201 Created` | `400`, `401`, `403`, `413`, `500` |
@@ -140,7 +140,7 @@ dotnet test tests/MiddleCsharp.Presentation.Tests/MiddleCsharp.Presentation.Test
 | `User` | бронировать события, смотреть и отменять только свои брони |
 | `Admin` | всё, что может `User`, плюс создание, редактирование и удаление событий и отмена любых броней |
 
-Роль назначается при регистрации через необязательное поле `role`. По умолчанию создаётся `User`. Передача `Admin` разрешена для удобства тестирования; в реальном приложении выдачу администратора нужно ограничить отдельным сценарием.
+Роль в теле регистрации не принимается: `POST /auth/register` всегда создаёт `User`. Первый администратор создаётся при старте из конфигурации `AdminSeed` (см. раздел «Настройка»); логин существующего пользователя сидинг не повышает и не перезаписывает.
 
 ### Регистрация `POST /auth/register`
 
@@ -149,12 +149,11 @@ curl -X POST http://localhost:5027/auth/register \
   -H "Content-Type: application/json" \
   -d '{
     "login": "alice",
-    "password": "secret123",
-    "role": "User"
+    "password": "secret123"
   }'
 ```
 
-Успех — `204 No Content`. Логин должен быть от 3 до 50 символов и уникален; пароль — от 6 до 100 символов. Пароль хранится только как SHA-256-хеш, открытый текст в базу не попадает.
+Успех — `204 No Content`. Логин должен быть от 3 до 50 символов, уникален и приводится к нижнему регистру с обрезкой пробелов, поэтому `Alice`, `alicE` и `ALICE` — один и тот же логин; вход регистр не различает. Пароль — от 6 до 100 символов. В базе хранится только хеш PBKDF2-HMAC-SHA256 (100 000 итераций, соль на пользователя), открытый текст не сохраняется.
 
 ### Вход `POST /auth/login`
 
@@ -177,7 +176,7 @@ curl -X POST http://localhost:5027/auth/login \
 }
 ```
 
-Неверный пароль и неизвестный логин возвращают `400` с одинаковым сообщением `Invalid login or password.` — это не даёт определить, существует ли пользователь.
+Неверный пароль и неизвестный логин возвращают `401` с одинаковым сообщением `Invalid login or password.` — это не даёт определить, существует ли пользователь. Хеш проверяется и для неизвестного логина, поэтому время ответа тоже не выдаёт, зарегистрирован ли пользователь.
 
 ### Использование токена
 
@@ -191,11 +190,11 @@ Authorization: Bearer <accessToken>
 
 ### JWT в Swagger
 
-1. Выполните `POST /auth/register`, затем `POST /auth/login` в Swagger UI.
+1. Выполните `POST /auth/login` в Swagger UI: администратор — логин `admin` и пароль, заданный в `AdminSeed:Password`; обычный пользователь — предварительно зарегистрированный через `POST /auth/register`.
 2. Скопируйте `accessToken` из ответа.
 3. Нажмите кнопку **Authorize** вверху страницы.
 4. Вставьте токен без префикса `Bearer` и подтвердите.
-5. Swagger будет добавлять `Authorization: Bearer ...` ко всем запросам.
+5. Swagger будет добавлять `Authorization: Bearer ...` к защищённым запросам; анонимные операции (`GET /events`, `/auth/*`) не помечены замком.
 
 ### Настройка
 
@@ -203,16 +202,42 @@ Authorization: Bearer <accessToken>
 
 ```json
 "Jwt": {
-  "Secret": "middle-csharp-development-jwt-secret-key-2026",
   "Issuer": "MiddleCsharp",
   "Audience": "MiddleCsharp.Client",
   "LifetimeMinutes": 60
 }
 ```
 
-Секрет должен быть не короче 32 символов — иначе приложение не запустится. Значение из репозитория предназначено только для локального учебного запуска. В продакшене секрет задаётся через переменную окружения `Jwt__Secret` или user secrets и не хранится в git.
+Секрет **не хранится в репозитории**. Для локального запуска задайте его через user-secrets или переменную окружения — иначе приложение не запустится:
 
-Алгоритм хеширования пароля — SHA-256 из задания. Это учебное упрощение без соли; для реального проекта нужны Argon2, PBKDF2 или bcrypt.
+```bash
+dotnet user-secrets set "Jwt:Secret" "<случайная строка не короче 32 символов>" \
+  --project src/MiddleCsharp.Presentation
+# или: export Jwt__Secret=... / $env:Jwt__Secret="..."
+```
+
+В продакшене секрет передаётся только через окружение или хранилище секретов.
+
+Первый администратор создаётся при старте, если заданы оба параметра:
+
+```json
+"AdminSeed": {
+  "Login": "admin"
+}
+```
+
+```bash
+dotnet user-secrets set "AdminSeed:Password" "ChangeMe!2026-Seed" \
+  --project src/MiddleCsharp.Presentation
+```
+
+Пароль сидинга — не короче 12 символов. Если администратор уже существует, или логин занят обычным пользователем, сидинг ничего не делает и пишет предупреждение в лог. Чтобы выдать роль вручную:
+
+```sql
+UPDATE users SET role = 'Admin' WHERE login = 'admin';
+```
+
+Хеширование паролей: PBKDF2-HMAC-SHA256, 100 000 итераций, 16-байтная соль на пользователя, формат `pbkdf2-sha256$iterations$salt$key`. Параметры можно поднять без миграции: число итераций хранится в самом хеше.
 
 ## Модель `Event`
 
@@ -459,8 +484,8 @@ curl -s "http://localhost:5027/events/$EVENT_ID"
 
 ### Сценарий целиком
 
-1. `POST /auth/register` — зарегистрировать администратора с `"role": "Admin"` и обычного пользователя.
-2. `POST /auth/login` — получить токены.
+1. `POST /auth/register` — зарегистрировать обычного пользователя; администратор уже создан сидингом `AdminSeed` (или поднимите роль SQL-запросом из раздела «Настройка»).
+2. `POST /auth/login` — получить токены администратора и пользователя.
 3. `POST /events` с токеном администратора — создать событие с `totalSeats`, запомнить `id`.
 4. `POST /events/{id}/book` с токеном пользователя — получить `202 Accepted`, тело брони и `Location`.
 5. Сразу выполнить `GET /bookings/{bookingId}` — статус `Pending`, `processedAt` пустой.
@@ -477,8 +502,8 @@ curl -s "http://localhost:5027/events/$EVENT_ID"
 
 | Код | Когда | Пример `title` |
 |---|---|---|
-| `400 Bad Request` | невалидная модель, query-параметры, фильтр `from > to`, неверные учётные данные, регистрация с занятым логином, событие уже началось | `One or more validation errors occurred.` / `Validation failed` |
-| `401 Unauthorized` | защищённый эндпоинт вызван без токена или с невалидным токеном | `Unauthorized` |
+| `400 Bad Request` | невалидная модель, query-параметры, фильтр `from > to`, регистрация с занятым логином, событие уже началось | `One or more validation errors occurred.` / `Validation failed` |
+| `401 Unauthorized` | защищённый эндпоинт вызван без токена или с невалидным токеном; неверный пароль или неизвестный логин | `Unauthorized` |
 | `403 Forbidden` | роли или владельца брони недостаточно для операции | `Forbidden` |
 | `404 Not Found` | событие или бронь с указанным id не найдены, либо маршрут не совпал | `Resource not found` / `Not Found` |
 | `405 Method Not Allowed` | неподдерживаемый HTTP-метод | `Method Not Allowed` |
@@ -527,7 +552,7 @@ curl -s "http://localhost:5027/events/$EVENT_ID"
 }
 ```
 
-При `500` подробности исключения наружу не отдаются — в ответе только общее сообщение, а полное исключение пишется в лог с уровнем `Error`. Ошибки `400`/`404`/`409` логируются как предупреждения.
+При `500` подробности исключения наружу не отдаются — в ответе только общее сообщение, а полное исключение пишется в лог с уровнем `Error`. Ошибки `400`/`401`/`403`/`404`/`409` логируются как предупреждения.
 
 ## DTO
 
@@ -539,7 +564,7 @@ API принимает и возвращает DTO, а не доменную м�
 - **`PaginatedResult<T>`** — обёртка для `GET /events`.
 - **`GetEventsQuery`** — query-параметры `GET /events` (`title`, `from`, `to`, `page`, `pageSize`).
 - **`BookingInfo`** — ответ `POST /events/{id}/book` и `GET /bookings/{id}`. Поля: `id`, `eventId`, `userId`, `status`, `createdAt`, `processedAt`.
-- **`RegisterRequest`** — тело `POST /auth/register`. Поля: `login`, `password`, необязательное `role` (`User` по умолчанию, можно `Admin`).
+- **`RegisterRequest`** — тело `POST /auth/register`. Поля: `login`, `password`. Роль не принимается: всегда создаётся `User`.
 - **`LoginRequest`** — тело `POST /auth/login`. Поля: `login`, `password`.
 - **`LoginResponse`** — ответ `POST /auth/login`. Поля: `accessToken`, `tokenType` (`Bearer`), `expiresAt`.
 
@@ -552,9 +577,9 @@ API принимает и возвращает DTO, а не доменную м�
 - `TotalSeats` — обязательное поле при создании, целое число больше 0;
 - `page` ≥ 1, `1 ≤ pageSize ≤ 100`;
 - если заданы оба фильтра `from` и `to`, то `from ≤ to`;
-- `login` при регистрации — от 3 до 50 символов, уникален;
+- `login` при регистрации — от 3 до 50 символов, уникален без учёта регистра (значение нормализуется);
 - `password` — от 6 до 100 символов;
-- `role` — `User` или `Admin`; необязательное поле, по умолчанию `User`.
+- пароль сидинга администратора (`AdminSeed:Password`) — не короче 12 символов.
 
 Правила проверяются на двух уровнях: атрибутами DTO (дают `400` до вызова сервиса) и в `EventService` (защищают бизнес-логику при прямом вызове и в тестах). Проверка `from > to` выполняется в сервисе, поэтому такой запрос доходит до `ExceptionHandlingMiddleware` и возвращает `400`.
 
@@ -580,11 +605,12 @@ curl -X POST http://localhost:5027/events \
 Данные хранятся в PostgreSQL; доступ идёт через Entity Framework Core. In-memory хранилища и `ConcurrentDictionary` больше не используются. После разбиения на слои `AppDbContext`, конфигурации и миграции живут в `MiddleCsharp.Infrastructure`.
 
 - `AppDbContext` содержит `DbSet<Event> Events`, `DbSet<Booking> Bookings` и `DbSet<User> Users`; конфигурации подключаются через `ApplyConfigurationsFromAssembly`.
-- Маппинг описан в `src/MiddleCsharp.Infrastructure/Persistence/Configurations` через `IEntityTypeConfiguration<T>` (Fluent API): таблицы `events`/`bookings`/`users`, колонки в snake_case (`id`, `title`, `start_at`, `event_id`, `user_id`, `password_hash` и т. д.), первичные ключи с `ValueGeneratedNever()`, обязательность и максимальные длины строк, `Status` и `Role` как строки, внешние ключи `bookings.event_id → events.id` и `bookings.user_id → users.id` с каскадным удалением, уникальный индекс `users.login`, индексы по `events.start_at`, `bookings.status, created_at` и `bookings.user_id, status`.
+- Маппинг описан в `src/MiddleCsharp.Infrastructure/Persistence/Configurations` через `IEntityTypeConfiguration<T>` (Fluent API): таблицы `events`/`bookings`/`users`, колонки в snake_case (`id`, `title`, `start_at`, `event_id`, `user_id`, `password_hash` и т. д.), первичные ключи с `ValueGeneratedNever()`, обязательность и максимальные длины строк (`password_hash` — 256 символов под PBKDF2), `Status` и `Role` как строки, внешние ключи `bookings.event_id → events.id` и `bookings.user_id → users.id` с каскадным удалением, уникальный индекс `users.login`, индексы по `events.start_at`, `bookings.status, created_at` и `bookings.user_id, status`.
 - `AppDbContext` — scoped. `EventService`, `BookingService` и `UserService` тоже scoped, но работают с данными только через репозитории.
 - Схема управляется миграциями EF Core. При старте приложение выполняет `Database.MigrateAsync()` через `MigrateDatabaseAsync()` из Infrastructure; файлы миграций лежат в `src/MiddleCsharp.Infrastructure/Migrations`. `EnsureCreated()` больше не используется. Проверка `EF.IsDesignTime` внутри `MigrateDatabaseAsync()` не даёт инструментам `dotnet ef` подключаться к базе при генерации миграций, а нереляционные провайдеры (EF InMemory в юнит-тестах) миграции пропускают. Для `dotnet ef` в Infrastructure объявлен `IDesignTimeDbContextFactory<AppDbContext>` (`AppDbContextFactory`), поэтому команда работает без `--startup-project`.
-- Миграция `InitialCreate` создаёт таблицы `events` и `bookings`. Миграция `AddUsersAndBookingOwners` добавляет таблицу `users`, колонку `bookings.user_id`, уникальный индекс логина, внешний ключ и индекс для подсчёта активных броней. Повторный запуск применяет только новые миграции; история хранится в `__EFMigrationsHistory`.
-- Если в базе уже были брони из седьмого спринта, миграция создаёт служебного пользователя `legacy` и привязывает старые брони к нему. Пароль у этого пользователя unusable, войти под ним нельзя. Пересоздавать базу не требуется.
+- История миграций: `InitialCreate` создаёт таблицы `events` и `bookings`; `AddUsersAndBookingOwners` добавляет таблицу `users`, колонку `bookings.user_id`, уникальный индекс логина, внешний ключ и индекс для подсчёта активных броней; `WidenPasswordHash` расширяет `users.password_hash` до 256 символов под PBKDF2; `NormalizeUserLogins` приводит существующие логины к нижнему регистру. Повторный запуск применяет только новые миграции; история хранится в `__EFMigrationsHistory`.
+- Если в базе уже были брони из седьмого спринта, миграция создаёт служебного пользователя `legacy` и привязывает старые брони к нему. Пароль у этого пользователя unusable, войти под ним нельзя.
+- Пользователи, зарегистрированные до перехода на PBKDF2, хранят SHA-256-хеш и войти уже не смогут: пароля в открытом виде нет. Такую базу проще пересоздать (`docker compose down -v`) или удалить старых пользователей; на чистой базе миграции применяются без дополнительных действий.
 - Данные сохраняются после перезапуска приложения. Контейнер и volume можно остановить через `docker compose down` (данные сохранятся) или удалить через `docker compose down -v`.
 - Старую базу, созданную в пятом спринте через `EnsureCreated()`, нужно один раз пересоздать: у неё нет истории миграций.
 - Базу, созданную до переименования колонок в snake_case, тоже нужно пересоздать через `docker compose down -v`: в ней останутся прежние имена `EventId`, `StartAt` и другие.
@@ -595,7 +621,7 @@ curl -X POST http://localhost:5027/events \
 
 - `IEventRepository` / `EventRepository` — чтение события, чтение для изменения, постраничный список с фильтрами, добавление и удаление; адаптер заполняет `TotalCount`, `Page`, `PageSize` и `Items`, а `TotalPages` вычисляет `PaginatedResult<T>`;
 - `IBookingRepository` / `BookingRepository` — чтение брони, чтение для подтверждения без события, загрузка с событием для отказа и отмены, подсчёт активных броней пользователя, список `Pending`-id, добавление;
-- `IUserRepository` / `UserRepository` — поиск по логину и добавление пользователя;
+- `IUserRepository` / `UserRepository` — поиск по нормализованному логину, проверка наличия администратора для сидинга и добавление пользователя;
 - `IUnitOfWork` / `UnitOfWork` — единая точка сохранения изменений и очистки трекера.
 
 Репозитории и `IUnitOfWork` зарегистрированы как `Scoped` и используют общий scoped `AppDbContext`. В `BookingService` это позволяет одним `SaveChangesAsync` атомарно сохранить новую бронь и уменьшенный `AvailableSeats`; отмена брони и возврат места сохраняются так же одной операцией. В `BookingProcessingService` репозиторий получается из отдельного scope через `IServiceScopeFactory`; `BookingProcessor` не обращается к `AppDbContext` напрямую. При подтверждении процессор читает бронь без `Include(Event)`, а при отказе и отмене — вместе с событием, чтобы вернуть место. Сервисы по-прежнему отвечают за бизнес-правила и валидацию, а репозитории — только за доступ к данным.
@@ -606,6 +632,7 @@ curl -X POST http://localhost:5027/events \
 docker compose exec postgres psql -U postgres -d eventapi -c "\dt"
 docker compose exec postgres psql -U postgres -d eventapi -c "select id, title, available_seats from events;"
 docker compose exec postgres psql -U postgres -d eventapi -c "select id, login, role from users;"
+docker compose exec postgres psql -U postgres -d eventapi -c "update users set role = 'Admin' where login = 'admin';"
 docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_id, user_id, status from bookings;"
 ```
 
@@ -631,7 +658,7 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 |---|---|
 | C# / .NET 8+, ASP.NET Core Web API | `net10.0`, ASP.NET Core Web API |
 | Сборка и запуск | `dotnet build`, `dotnet run --project src/MiddleCsharp.Presentation` |
-| Тесты | `dotnet test`: 125 юнит-тестов и 37 интеграционных (162 всего) |
+| Тесты | `dotnet test`: актуальное количество и состав — в разделе «Тесты» |
 | Swagger | Swagger UI и `swagger.json` доступны в Development |
 | EF Core + PostgreSQL | `Microsoft.EntityFrameworkCore`, `Npgsql.EntityFrameworkCore.PostgreSQL`, `docker-compose.yml` |
 | Схема через миграции | `src/MiddleCsharp.Infrastructure/Migrations`, `Database.MigrateAsync()` при старте; `EnsureCreated()` удалён |
@@ -654,7 +681,7 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 | Доменные сущности и исключения в Domain | `Domain/Entities`, `Domain/Enums`, `Domain/Exceptions`; в `MiddleCsharp.Domain.csproj` нет `PackageReference` |
 | Бизнес-логика в Application | `Application/Services` (`EventService`, `BookingService`, `UserService`), `Application/Processing` (`BookingProcessor`, `BookingProcessingService`) |
 | Порты в Application | `Application/Abstractions/Persistence`: `IEventRepository`, `IBookingRepository`, `IUserRepository`, `IUnitOfWork`; `Application/Abstractions/Security`: `IPasswordHasher`, `ITokenGenerator`; `Application/Concurrency`: `ISeatReservationLock` |
-| Адаптеры в Infrastructure | `Infrastructure/Persistence`: `AppDbContext`, конфигурации Fluent API, репозитории, `UnitOfWork`, миграции, `AppDbContextFactory` для `dotnet ef`; `Infrastructure/Security`: `Sha256PasswordHasher`, `JwtTokenGenerator` |
+| Адаптеры в Infrastructure | `Infrastructure/Persistence`: `AppDbContext`, конфигурации Fluent API, репозитории, `UnitOfWork`, миграции, `AppDbContextFactory` для `dotnet ef`; `Infrastructure/Security`: `Pbkdf2PasswordHasher`, `JwtTokenGenerator` |
 | Composition root в Presentation | `Program.cs`: `AddApplicationServices`, `AddInfrastructureServices`, MVC, Problem Details, Swagger; проверяется smoke-тестами на `WebApplicationFactory` |
 | Тонкие контроллеры | `EventsController`/`BookingsController` только читают запрос, вызывают сервис и возвращают DTO; правила — в Application и Domain |
 | Presentation не видит доменный агрегат | `IEventService` отдаёт `EventResponse`/`PaginatedResult<EventResponse>` и принимает `CreateEventCommand`/`UpdateEventCommand`; `Domain.Entities` остаётся внутри Application |
@@ -671,12 +698,13 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 | Доменные правила | `BookingService`: событие уже началось → `400`, лимит активных броней → `409`, проверка владельца при чтении и отмене → `403`; `Booking.Cancel` защищает от повторной отмены и отмены `Rejected` |
 | Лимит активных броней | `Booking:MaxActiveBookingsPerUser` (по умолчанию 10); считаются `Pending` + `Confirmed`; сообщение об ошибке содержит значение лимита |
 | Отмена брони | `DELETE /bookings/{id}`; владелец или `Admin`; место возвращается в событие; повторная отмена → `409` |
-| Регистрация | `POST /auth/register` → `204`, роль `User` по умолчанию, можно `Admin`; пароль хранится SHA-256-хешем |
-| Вход и JWT | `POST /auth/login` → `200` с `accessToken`; `JwtTokenGenerator` в Infrastructure, `ITokenGenerator` в Application; секрет в `appsettings.json`, переопределяется `Jwt__Secret` |
+| Регистрация | `POST /auth/register` → `204`, всегда роль `User`; роль из тела запроса не принимается, поэтому повысить себя до `Admin` через регистрацию нельзя; пароль хранится PBKDF2-хешем |
+| Вход и JWT | `POST /auth/login` → `200` с `accessToken`, неверные учётные данные → `401`; `JwtTokenGenerator` в Infrastructure, `ITokenGenerator` в Application; секрет не в репозитории, задаётся через `Jwt__Secret` или user-secrets |
+| Администратор | сидинг из конфигурации `AdminSeed` при старте: создаётся один раз, только если администраторов ещё нет; пароль задаётся через `AdminSeed:Password` |
 | JWT-аутентификация | `Microsoft.AspNetCore.Authentication.JwtBearer` в Presentation, `UseAuthentication()`/`UseAuthorization()`, claims `sub`/`name`/`role` |
 | Защита эндпоинтов | создание, изменение и удаление событий — `[Authorize(Roles = "Admin")]`; бронирование, чтение и отмена брони — `[Authorize]`; без токена `401`, без роли `403` |
-| Swagger | кнопка **Authorize** с Bearer-схемой; защищённые эндпоинты отмечены замком |
-| Тесты | 157 юнит-тестов, 34 теста Presentation и 47 интеграционных (238 всего); покрыты новые правила, авторизация, хеширование, JWT, уникальность логина и backfill миграции |
+| Swagger | кнопка **Authorize** с Bearer-схемой; требование токена проставляется только защищённым операциям |
+| Тесты | 172 юнит-теста, 44 теста Presentation и 52 интеграционных (268 всего); покрыты новые правила, авторизация, PBKDF2, сидинг администратора, уникальность логина без учёта регистра и гонка регистрации |
 
 ## Тесты
 
@@ -696,7 +724,7 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 - middleware: `400`/`403`/`404`/`409`/`413`/`500`, `Content-Type: application/problem+json`, `status`/`title`/`detail`, отсутствие внутренних деталей в ответе `500`, отсутствие ответа при отмене запроса клиентом;
 - фильтр `ProblemDetailsContentTypeFilter`: `415` от MVC отдаётся с `application/problem+json`, обычные `ObjectResult` не меняются;
 - политика https-редиректа: настройка `HttpsRedirection:Enabled`, значение по умолчанию `true`, явное выключение через `HttpsRedirection__Enabled=false`;
-- composition root: `GET /events` → `200`, `GET /events/{unknown}` → `404`, `POST /events` без токена → `401`, с токеном `User` → `403`, с токеном `Admin` → `201`; бронь без токена → `401`, с токеном → `202`; чужую бронь нельзя прочитать или отменить (`403`), админ может и то и другое; повторная отмена → `409`; неверный пароль и неизвестный логин дают одинаковый `400`; битый токен → `401`; все ошибки — `application/problem+json`;
+- composition root: `GET /events` → `200`, `GET /events/{unknown}` → `404`, `POST /events` без токена → `401`, с токеном `User` → `403`, с токеном `Admin` → `201`; `PUT`/`DELETE /events/{id}` без токена → `401`, с `User` → `403`, с `Admin` → `204`; бронь без токена → `401`, с токеном → `202`, прошедшее событие → `400`, 11-я активная бронь → `409` с текстом лимита; регистрация с `"role": "Admin"` в теле создаёт обычного пользователя и даёт `403` на `POST /events`; чужую бронь нельзя прочитать или отменить (`403`), админ может и то и другое; повторная отмена → `409`; неверный пароль и неизвестный логин дают одинаковый `401`; вход логином в другом регистре работает; битый токен → `401`; все ошибки — `application/problem+json`; в `swagger.json` требование токена есть только у защищённых операций;
 - сущность `Event`: конструктор, нормализация дат, резерв одного и нескольких мест, нехватка мест, возврат мест, ограничение сверху `TotalSeats`, ненулевое количество, `UpdateDetails` сохраняет места;
 - `EventService` и места: `AvailableSeats == TotalSeats` при создании, `TotalSeats <= 0`, сохранение мест при `PUT`, каскадное удаление броней вместе с событием; сервис отдаёт DTO и не оставляет агрегат в трекере;
 - сущность `Booking`: создание в статусе `Pending`, `Confirm`/`Reject`/`Cancel`, заполнение `ProcessedAt`, запрет повторной обработки и повторной отмены, отмена `Rejected`, проверка обязательных полей;
@@ -704,22 +732,25 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 - `BookingService`: создание брони для существующего события, `UserId` в брони, уменьшение `AvailableSeats`, бронирование до лимита мест, `NoAvailableSeatsException` после исчерпания, уникальные `Id`, чтение по `Id` без расхода места, отражение смены статуса, ошибки для несуществующего и удалённого события, неизвестной брони;
 - новые правила `BookingService`: прошедшее событие и событие, начинающееся ровно сейчас → `EventAlreadyStartedException`; лимит 10 активных броней и настраиваемый лимит из `BookingOptions`; лимиты разных пользователей независимы; отмена владельцем, админом и запрет чужой отмены; отмена освобождает место и слот лимита; повторная отмена и отмена `Rejected` → `409`;
 - конкурентность `BookingService`: 5 мест и 20 параллельных запросов, каждый в отдельном scope, дают ровно 5 успешных броней и 15 отказов, `AvailableSeats = 0`; 10 мест и 10 параллельных запросов дают 10 уникальных `Id`;
-- `UserService`: пароль сохраняется хешем, дубль логина → ошибка, роль по умолчанию `User`, явный `Admin`, успешный логин возвращает токен, неверный пароль и неизвестный логин дают одинаковое сообщение;
-- `Sha256PasswordHasher`: известный вектор SHA-256, детерминированность, проверка пароля и пустого хеша;
+- `UserService`: пароль сохраняется PBKDF2-хешем, логин нормализуется, дубль логина → ошибка, регистрация всегда создаёт `User`, успешный логин возвращает токен, неверный пароль и неизвестный логин дают `InvalidCredentialsException` с одинаковым сообщением, гонка регистрации (`DuplicateKeyException` от уникального индекса) превращается в `UserValidationException`, а нарушение другого индекса пробрасывается;
+- `AdminSeeder`: создаёт администратора с хешем пароля, пропускает сидинг при наличии администратора, без конфигурации и при занятом логине, не падает при параллельном создании (`DuplicateKeyException`);
+- `Pbkdf2PasswordHasher`: версионированный формат, случайная соль (одинаковые пароли дают разные хеши), проверка пароля, отказ для пустого/битого/устаревшего SHA-256-хеша и для служебного `LEGACY_USER_WITHOUT_PASSWORD`;
 - `JwtTokenGenerator`: подпись, issuer, audience, claims `sub`/`name`/`role`, срок жизни, разные токены для разных пользователей;
 - `BookingProcessor`: подтверждение `Pending`-броней, заполнение `ProcessedAt`, пропуск уже обработанных и отсутствующих броней, отказ и возврат места при ошибке подтверждения (через `SaveChangesInterceptor`), сохранение места при успешном подтверждении, отмена по `CancellationToken`;
 - `BookingProcessingService`: пакетная обработка, параллельный запуск задержек (детерминированный счётчик одновременных задержек через `TimeProvider`, без измерения wall-clock), запуск опроса и корректная остановка по `CancellationToken`.
 
 Интеграционными тестами покрыто:
 
-- миграции `InitialCreate` и `AddUsersAndBookingOwners` применяются; через `information_schema` проверяются таблицы, snake_case-колонки, внешние ключи `bookings.event_id → events.id` и `bookings.user_id → users.id` с `ON DELETE CASCADE`, уникальный индекс `users.login`;
+- миграции `InitialCreate`, `AddUsersAndBookingOwners`, `WidenPasswordHash` и `NormalizeUserLogins` применяются; через `information_schema` проверяются таблицы, snake_case-колонки, длина `password_hash` (256), внешние ключи `bookings.event_id → events.id` и `bookings.user_id → users.id` с `ON DELETE CASCADE`, уникальный индекс `users.login`;
+- миграция нормализации: накатываются миграции до `AddUsersAndBookingOwners`, вставляется пользователь с логином `MixedCase`, затем применяются остальные миграции — логин становится `mixedcase`;
+- гонка регистрации: два `DbContext` с одним логином — одно сохранение проходит, второе даёт `DuplicateKeyException` с `ConstraintName = IX_users_login`;
 - миграция с backfill: накатывается только `InitialCreate`, вставляется бронь без владельца, затем применяются остальные миграции — бронь привязывается к служебному пользователю `legacy`;
 - `EventRepository`: добавление, чтение, чтение для изменения, удаление, каскадное удаление броней, фильтры `title`/`from`/`to` и их комбинации (`From + To`, `Title + To`, `Title + From + To`), границы включительно, пагинация и сортировка;
 - `BookingRepository`: добавление, чтение, чтение для подтверждения без события, загрузка с событием для отказа и отмены, подсчёт только `Pending`/`Confirmed` по пользователю, выборка `Pending`-id с порядком, подтверждение, отклонение с возвратом места, отмена, нарушение внешних ключей события и пользователя;
-- `UserRepository`: добавление, поиск по логину, уникальность логина на PostgreSQL, регистрозависимость;
+- `UserRepository`: добавление, поиск по логину, уникальность логина на PostgreSQL без учёта регистра, проверка наличия администратора; нарушение уникального индекса приходит как `DuplicateKeyException`;
 - каскадное удаление на уровне схемы PostgreSQL проверяется отдельным тестом.
 
-Всего 238 тестов: 157 юнит-тестов в `MiddleCsharp.Tests`, 34 HTTP-теста в `MiddleCsharp.Presentation.Tests` и 47 интеграционных.
+Всего 268 тестов: 172 юнит-теста в `MiddleCsharp.Tests`, 44 HTTP-теста в `MiddleCsharp.Presentation.Tests` и 52 интеграционных.
 
 Юнит-тесты написаны по принципу AAA (Arrange-Act-Assert). Каждый тест получает `TestApplication` с уникальной InMemory-базой, поэтому тесты не влияют друг на друга. Конкурентные тесты создают отдельный scope и отдельный `AppDbContext` на каждый параллельный запрос. Тест параллельной обработки не измеряет миллисекунды: `DelayTrackingTimeProvider` считает одновременно запущенные задержки и проверяет пик.
 
@@ -728,6 +759,13 @@ docker compose exec postgres psql -U postgres -d eventapi -c "select id, event_i
 ```bash
 dotnet test
 ```
+
+## Известные ограничения
+
+- нет ограничения попыток входа (rate limiting / lockout) и требований к сложности пароля сверх минимальной длины;
+- JWT не отзывается: после удаления пользователя или смены пароля выданный токен действует до истечения `LifetimeMinutes`;
+- пользователи, созданные до перехода на PBKDF2, не смогут войти — хеш SHA-256 несовместим (см. раздел «База данных»);
+- логины нормализуются в приложении; отдельного индекса по `lower(login)` нет, поэтому уникальность без учёта регистра обеспечивается кодом и миграцией `NormalizeUserLogins`.
 
 ## Структура проекта
 
@@ -756,6 +794,7 @@ middle-csharp/
 │   │   │   ├── EventAlreadyStartedException.cs
 │   │   │   ├── EventNotFoundException.cs
 │   │   │   ├── EventValidationException.cs
+│   │   │   ├── InvalidCredentialsException.cs
 │   │   │   ├── NoAvailableSeatsException.cs
 │   │   │   ├── NotFoundException.cs
 │   │   │   └── UserValidationException.cs
@@ -791,7 +830,10 @@ middle-csharp/
 │   │   │   ├── PaginationLimits.cs
 │   │   │   ├── RegisterRequest.cs
 │   │   │   └── UpdateEventRequest.cs
+│   │   ├── Exceptions/
+│   │   │   └── DuplicateKeyException.cs
 │   │   ├── Options/
+│   │   │   ├── AdminSeedOptions.cs
 │   │   │   ├── BookingOptions.cs
 │   │   │   └── JwtOptions.cs
 │   │   ├── Processing/
@@ -799,6 +841,7 @@ middle-csharp/
 │   │   │   ├── BookingProcessingService.cs
 │   │   │   └── BookingProcessor.cs
 │   │   ├── Services/
+│   │   │   ├── AdminSeeder.cs
 │   │   │   ├── BookingService.cs
 │   │   │   ├── EventService.cs
 │   │   │   ├── IBookingService.cs
@@ -813,6 +856,10 @@ middle-csharp/
 │   │   │   ├── 20261123161211_InitialCreate.Designer.cs
 │   │   │   ├── 20261128192742_AddUsersAndBookingOwners.cs
 │   │   │   ├── 20261128192742_AddUsersAndBookingOwners.Designer.cs
+│   │   │   ├── 20261128200522_WidenPasswordHash.cs
+│   │   │   ├── 20261128200522_WidenPasswordHash.Designer.cs
+│   │   │   ├── 20261128200608_NormalizeUserLogins.cs
+│   │   │   ├── 20261128200608_NormalizeUserLogins.Designer.cs
 │   │   │   └── AppDbContextModelSnapshot.cs
 │   │   ├── Persistence/
 │   │   │   ├── Configurations/
@@ -828,7 +875,7 @@ middle-csharp/
 │   │   │   └── UnitOfWork.cs
 │   │   ├── Security/
 │   │   │   ├── JwtTokenGenerator.cs
-│   │   │   └── Sha256PasswordHasher.cs
+│   │   │   └── Pbkdf2PasswordHasher.cs
 │   │   ├── DependencyInjection.cs
 │   │   └── MiddleCsharp.Infrastructure.csproj
 │   └── MiddleCsharp.Presentation/
@@ -849,6 +896,8 @@ middle-csharp/
 │       │   └── ExceptionHandlingMiddleware.cs
 │       ├── Properties/
 │       │   └── launchSettings.json
+│       ├── Swagger/
+│       │   └── AuthorizeOperationFilter.cs
 │       ├── appsettings.Development.json
 │       ├── appsettings.json
 │       ├── MiddleCsharp.Presentation.csproj
@@ -860,6 +909,7 @@ middle-csharp/
 │   │   ├── MigrationTests.cs
 │   │   ├── PostgresCollection.cs
 │   │   ├── PostgresFixture.cs
+│   │   ├── RegistrationConcurrencyTests.cs
 │   │   ├── RepositoryTestBase.cs
 │   │   ├── UserRepositoryTests.cs
 │   │   └── MiddleCsharp.IntegrationTests.csproj
@@ -886,8 +936,9 @@ middle-csharp/
 │       │   └── UserTests.cs
 │       ├── Security/
 │       │   ├── JwtTokenGeneratorTests.cs
-│       │   └── Sha256PasswordHasherTests.cs
+│       │   └── Pbkdf2PasswordHasherTests.cs
 │       ├── Services/
+│       │   ├── AdminSeederTests.cs
 │       │   ├── BookingServiceTests.cs
 │       │   ├── EventServiceCrudTests.cs
 │       │   ├── EventServiceFailureTests.cs

@@ -3,24 +3,25 @@
 # Перед запуском поднимите PostgreSQL: docker compose up -d
 # Данные сохраняются в volume и переживают перезапуск приложения.
 
-### Регистрация администратора: 204 No Content
+### Регистрация обычного пользователя: роль User, поле role не принимается
 POST {{middle_csharp_HostAddress}}/auth/register
 Content-Type: application/json
 
 {
-  "login": "admin",
-  "password": "secret123",
-  "role": "Admin"
+  "login": "alice",
+  "password": "secret123"
 }
 
-### Вход администратора: 200 OK и accessToken
+### Вход администратора (создан сидингом AdminSeed): 200 OK и accessToken
+# Задайте пароль заранее:
+# dotnet user-secrets set "AdminSeed:Password" "ChangeMe!2026-Seed" --project src/MiddleCsharp.Presentation
 # @name adminLogin
 POST {{middle_csharp_HostAddress}}/auth/login
 Content-Type: application/json
 
 {
   "login": "admin",
-  "password": "secret123"
+  "password": "ChangeMe!2026-Seed"
 }
 
 ### Регистрация обычного пользователя: роль User по умолчанию
@@ -42,7 +43,7 @@ Content-Type: application/json
   "password": "secret123"
 }
 
-### Неверный пароль: 400 с тем же сообщением, что и для неизвестного логина
+### Неверный пароль: 401 с тем же сообщением, что и для неизвестного логина
 POST {{middle_csharp_HostAddress}}/auth/login
 Content-Type: application/json
 
@@ -88,6 +89,33 @@ Authorization: Bearer {{userLogin.response.body.$.accessToken}}
   "endAt": "2030-01-10T11:00:00",
   "totalSeats": 3
 }
+
+### Попытка зарегистрироваться администратором: будет создан обычный User
+# Поле role игнорируется — регистрация всегда даёт User
+POST {{middle_csharp_HostAddress}}/auth/register
+Content-Type: application/json
+
+{
+  "login": "would-be-admin",
+  "password": "secret123",
+  "role": "Admin"
+}
+
+### Обновить событие с токеном User: 403 Forbidden
+PUT {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+{
+  "title": "Meeting (updated)",
+  "description": "Sprint planning v2",
+  "startAt": "2030-01-10T10:00:00",
+  "endAt": "2030-01-10T12:00:00"
+}
+
+### Удалить событие с токеном User: 403 Forbidden
+DELETE {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 
 ### Список событий: доступен без токена
 GET {{middle_csharp_HostAddress}}/events
