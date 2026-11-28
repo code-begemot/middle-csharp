@@ -1,10 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using MiddleCsharp.Application.Abstractions.Persistence;
 using MiddleCsharp.Application.DTOs;
+using MiddleCsharp.Application.Exceptions;
 using MiddleCsharp.Application.Services;
 using MiddleCsharp.Domain.Enums;
 using MiddleCsharp.Domain.Exceptions;
-using MiddleCsharp.Infrastructure.Persistence;
 using MiddleCsharp.Infrastructure.Security;
 
 namespace MiddleCsharp.Tests.Services;
@@ -33,38 +33,22 @@ public class UserServiceTests : IDisposable
         Assert.NotNull(stored);
         Assert.Equal(UserRole.User, stored.Role);
         Assert.NotEqual("secret123", stored.PasswordHash);
-        Assert.Equal(new Sha256PasswordHasher().Hash("secret123"), stored.PasswordHash);
+        Assert.True(new Pbkdf2PasswordHasher().Verify("secret123", stored.PasswordHash));
     }
 
     [Fact]
-    public async Task RegisterAsync_ExplicitAdminRole_StoresAdmin()
+    public async Task RegisterAsync_TrimsAndLowercasesLogin()
     {
         // Act
         await UserService.RegisterAsync(new RegisterRequest
         {
-            Login = "root",
-            Password = "secret123",
-            Role = UserRole.Admin
-        });
-
-        // Assert
-        var stored = await Users.GetByLoginAsync("root");
-        Assert.NotNull(stored);
-        Assert.Equal(UserRole.Admin, stored.Role);
-    }
-
-    [Fact]
-    public async Task RegisterAsync_TrimsLogin()
-    {
-        // Act
-        await UserService.RegisterAsync(new RegisterRequest
-        {
-            Login = "  alice  ",
+            Login = "  Alice  ",
             Password = "secret123"
         });
 
         // Assert
         Assert.NotNull(await Users.GetByLoginAsync("alice"));
+        Assert.Null(await Users.GetByLoginAsync("Alice"));
     }
 
     [Fact]
@@ -95,6 +79,43 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisterAsync_LoginTakenBetweenCheckAndInsert_ThrowsValidation()
+    {
+        // Arrange
+        using var app = new TestApplication(
+            configureServices: services =>
+                services.AddScoped<IUnitOfWork>(_ => new DuplicateKeyUnitOfWork("IX_users_login")));
+
+        // Act
+        var exception = await Assert.ThrowsAsync<UserValidationException>(
+            () => app.Get<IUserService>().RegisterAsync(new RegisterRequest
+            {
+                Login = "alice",
+                Password = "secret123"
+            }));
+
+        // Assert
+        Assert.Equal("Login is already taken.", exception.Message);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_OtherUniqueViolation_Rethrows()
+    {
+        // Arrange
+        using var app = new TestApplication(
+            configureServices: services =>
+                services.AddScoped<IUnitOfWork>(_ => new DuplicateKeyUnitOfWork("IX_other")));
+
+        // Act & Assert
+        await Assert.ThrowsAsync<DuplicateKeyException>(
+            () => app.Get<IUserService>().RegisterAsync(new RegisterRequest
+            {
+                Login = "alice",
+                Password = "secret123"
+            }));
+    }
+
+    [Fact]
     public async Task LoginAsync_ValidCredentials_ReturnsToken()
     {
         // Arrange
@@ -120,7 +141,7 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task LoginAsync_WrongPassword_ThrowsGenericValidation()
+    public async Task LoginAsync_UpperCaseLogin_ReturnsToken()
     {
         // Arrange
         await UserService.RegisterAsync(new RegisterRequest
@@ -130,7 +151,28 @@ public class UserServiceTests : IDisposable
         });
 
         // Act
-        var exception = await Assert.ThrowsAsync<UserValidationException>(
+        var response = await UserService.LoginAsync(new LoginRequest
+        {
+            Login = "  ALICE  ",
+            Password = "secret123"
+        });
+
+        // Assert
+        Assert.False(string.IsNullOrWhiteSpace(response.AccessToken));
+    }
+
+    [Fact]
+    public async Task LoginAsync_WrongPassword_ThrowsGenericCredentialsError()
+    {
+        // Arrange
+        await UserService.RegisterAsync(new RegisterRequest
+        {
+            Login = "alice",
+            Password = "secret123"
+        });
+
+        // Act
+        var exception = await Assert.ThrowsAsync<InvalidCredentialsException>(
             () => UserService.LoginAsync(new LoginRequest
             {
                 Login = "alice",
@@ -145,7 +187,7 @@ public class UserServiceTests : IDisposable
     public async Task LoginAsync_UnknownLogin_ThrowsSameGenericMessage()
     {
         // Act
-        var exception = await Assert.ThrowsAsync<UserValidationException>(
+        var exception = await Assert.ThrowsAsync<InvalidCredentialsException>(
             () => UserService.LoginAsync(new LoginRequest
             {
                 Login = "unknown",
@@ -154,5 +196,22 @@ public class UserServiceTests : IDisposable
 
         // Assert
         Assert.Equal("Invalid login or password.", exception.Message);
+    }
+
+    private sealed class DuplicateKeyUnitOfWork : IUnitOfWork
+    {
+        private readonly string _constraintName;
+
+        public DuplicateKeyUnitOfWork(string constraintName)
+        {
+            _constraintName = constraintName;
+        }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException<int>(new DuplicateKeyException(_constraintName));
+
+        public void ClearChanges()
+        {
+        }
     }
 }

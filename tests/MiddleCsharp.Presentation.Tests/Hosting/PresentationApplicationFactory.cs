@@ -21,7 +21,10 @@ public sealed class PresentationApplicationFactory : WebApplicationFactory<Progr
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["HttpsRedirection:Enabled"] = "false"
+                ["HttpsRedirection:Enabled"] = "false",
+                ["Jwt:Secret"] = "presentation-tests-jwt-secret-at-least-32-characters",
+                ["AdminSeed:Login"] = "admin",
+                ["AdminSeed:Password"] = "AdminSecret!2026"
             });
         });
 

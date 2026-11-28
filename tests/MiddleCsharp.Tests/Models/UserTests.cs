@@ -23,6 +23,24 @@ public class UserTests
     }
 
     [Fact]
+    public void Create_UpperCaseLogin_IsNormalizedToLowerCase()
+    {
+        // Act
+        var user = User.Create("Alice", PasswordHash);
+
+        // Assert
+        Assert.Equal("alice", user.Login);
+    }
+
+    [Fact]
+    public void NormalizeLogin_TrimsAndLowercases()
+    {
+        // Act & Assert
+        Assert.Equal("alice", User.NormalizeLogin("  Alice  "));
+        Assert.Equal(string.Empty, User.NormalizeLogin(null));
+    }
+
+    [Fact]
     public void Create_ExplicitAdminRole_SetsRole()
     {
         // Act

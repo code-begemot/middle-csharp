@@ -11,6 +11,8 @@ namespace MiddleCsharp.Presentation.Tests.Hosting;
 public sealed class CompositionRootTests : IClassFixture<PresentationApplicationFactory>
 {
     private const string Password = "secret123";
+    private const string AdminLogin = "admin";
+    private const string AdminPassword = "AdminSecret!2026";
 
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web)
@@ -67,8 +69,7 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     public async Task CreateEvent_WithUserToken_Returns403ProblemDetails()
     {
         // Arrange
-        var token = await RegisterAndLoginAsync(UserRole.User);
-        using var client = AuthorizedClient(token);
+        using var client = await CreateUserClientAsync();
 
         // Act
         var response = await CreateEventRequestAsync(client);
@@ -82,8 +83,7 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     public async Task CreateEvent_WithAdminToken_ReturnsCreatedAndEventCanBeFetched()
     {
         // Arrange
-        var token = await RegisterAndLoginAsync(UserRole.Admin);
-        using var client = AuthorizedClient(token);
+        using var client = await CreateAdminClientAsync();
 
         // Act
         var created = await CreateEventAsync(client);
@@ -98,11 +98,85 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     }
 
     [Fact]
+    public async Task UpdateEvent_WithoutToken_Returns401ProblemDetails()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        var created = await CreateEventAsync(adminClient);
+
+        // Act
+        var response = await UpdateEventRequestAsync(_client, created.Id);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task UpdateEvent_WithUserToken_Returns403ProblemDetails()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        var created = await CreateEventAsync(adminClient);
+        using var userClient = await CreateUserClientAsync();
+
+        // Act
+        var response = await UpdateEventRequestAsync(userClient, created.Id);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task UpdateEvent_WithAdminToken_ReturnsNoContent()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        var created = await CreateEventAsync(adminClient);
+
+        // Act
+        var response = await UpdateEventRequestAsync(adminClient, created.Id);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteEvent_WithUserToken_Returns403ProblemDetails()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        var created = await CreateEventAsync(adminClient);
+        using var userClient = await CreateUserClientAsync();
+
+        // Act
+        var response = await userClient.DeleteAsync($"/events/{created.Id}");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task DeleteEvent_WithAdminToken_ReturnsNoContent()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        var created = await CreateEventAsync(adminClient);
+
+        // Act
+        var response = await adminClient.DeleteAsync($"/events/{created.Id}");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
     public async Task BookEvent_WithoutToken_Returns401ProblemDetails()
     {
         // Arrange
-        var adminToken = await RegisterAndLoginAsync(UserRole.Admin);
-        using var adminClient = AuthorizedClient(adminToken);
+        using var adminClient = await CreateAdminClientAsync();
         var created = await CreateEventAsync(adminClient);
 
         // Act
@@ -117,12 +191,9 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     public async Task BookEvent_WithUserToken_ReturnsAcceptedAndOwnerCanRead()
     {
         // Arrange
-        var adminToken = await RegisterAndLoginAsync(UserRole.Admin);
-        using var adminClient = AuthorizedClient(adminToken);
+        using var adminClient = await CreateAdminClientAsync();
         var created = await CreateEventAsync(adminClient);
-
-        var userToken = await RegisterAndLoginAsync(UserRole.User);
-        using var userClient = AuthorizedClient(userToken);
+        using var userClient = await CreateUserClientAsync();
 
         // Act
         var response = await userClient.PostAsync($"/events/{created.Id}/book", content: null);
@@ -142,13 +213,56 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     }
 
     [Fact]
+    public async Task BookPastEvent_Returns400ProblemDetails()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        using var userClient = await CreateUserClientAsync();
+        var past = await CreateEventAsync(
+            adminClient,
+            startAt: DateTime.UtcNow.AddDays(-1));
+
+        // Act
+        var response = await userClient.PostAsync($"/events/{past.Id}/book", content: null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task BookAboveActiveLimit_Returns409WithLimitInMessage()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        using var userClient = await CreateUserClientAsync();
+        var created = await CreateEventAsync(adminClient, totalSeats: 20);
+
+        for (var i = 0; i < 10; i++)
+        {
+            var accepted = await userClient.PostAsync($"/events/{created.Id}/book", content: null);
+            Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        }
+
+        // Act
+        var response = await userClient.PostAsync($"/events/{created.Id}/book", content: null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
+        var problem = await response.Content.ReadFromJsonAsync<ProblemResponse>();
+        Assert.NotNull(problem);
+        Assert.Contains("limit of 10", problem.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GetBooking_OtherUser_Returns403ProblemDetails()
     {
         // Arrange
         var bookingId = await CreateBookingAsync();
 
-        var otherToken = await RegisterAndLoginAsync(UserRole.User);
-        using var otherClient = AuthorizedClient(otherToken);
+        using var otherClient = await CreateUserClientAsync();
 
         // Act
         var response = await otherClient.GetAsync($"/bookings/{bookingId}");
@@ -164,8 +278,7 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         // Arrange
         var bookingId = await CreateBookingAsync();
 
-        var adminToken = await RegisterAndLoginAsync(UserRole.Admin);
-        using var adminClient = AuthorizedClient(adminToken);
+        using var adminClient = await CreateAdminClientAsync();
 
         // Act
         var response = await adminClient.GetAsync($"/bookings/{bookingId}");
@@ -216,8 +329,7 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         // Arrange
         var (_, _, _, bookingId) = await CreateBookingWithClientsAsync();
 
-        var otherToken = await RegisterAndLoginAsync(UserRole.User);
-        using var otherClient = AuthorizedClient(otherToken);
+        using var otherClient = await CreateUserClientAsync();
 
         // Act
         var response = await otherClient.DeleteAsync($"/bookings/{bookingId}");
@@ -241,16 +353,32 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     }
 
     [Fact]
-    public async Task Login_WrongPasswordAndUnknownLogin_ReturnSameError()
+    public async Task Register_WithAdminRoleInBody_CreatesRegularUser()
     {
         // Arrange
         var login = $"user-{Guid.NewGuid():N}";
         var register = await _client.PostAsJsonAsync("/auth/register", new
         {
             login,
-            password = Password
+            password = Password,
+            role = nameof(UserRole.Admin)
         });
+
+        // Assert
         Assert.Equal(HttpStatusCode.NoContent, register.StatusCode);
+
+        var token = await LoginAsync(login, Password);
+        using var client = AuthorizedClient(token);
+
+        var response = await CreateEventRequestAsync(client);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WrongPasswordAndUnknownLogin_ReturnSameError()
+    {
+        // Arrange
+        var login = await RegisterUserAsync();
 
         // Act
         var wrongPassword = await _client.PostAsJsonAsync("/auth/login", new
@@ -266,8 +394,14 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         });
 
         // Assert
-        Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, unknownLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownLogin.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            wrongPassword.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            "application/problem+json",
+            unknownLogin.Content.Headers.ContentType?.MediaType);
 
         var wrongProblem = await wrongPassword.Content.ReadFromJsonAsync<ProblemResponse>();
         var unknownProblem = await unknownLogin.Content.ReadFromJsonAsync<ProblemResponse>();
@@ -276,6 +410,23 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         Assert.NotNull(unknownProblem);
         Assert.Equal(wrongProblem.Detail, unknownProblem.Detail);
         Assert.Equal("Invalid login or password.", wrongProblem.Detail);
+    }
+
+    [Fact]
+    public async Task Login_UppercaseLogin_ReturnsToken()
+    {
+        // Arrange
+        var login = await RegisterUserAsync();
+
+        // Act
+        var response = await _client.PostAsJsonAsync("/auth/login", new
+        {
+            login = login.ToUpperInvariant(),
+            password = Password
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -292,22 +443,50 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
-    private async Task<string> RegisterAndLoginAsync(UserRole role)
+    [Fact]
+    public async Task Swagger_AnonymousOperations_HaveNoSecurityRequirement()
+    {
+        // Act
+        var response = await _client.GetAsync("/swagger/v1/swagger.json");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.False(HasSecurity(document.RootElement, "/events", "get"));
+        Assert.True(HasSecurity(document.RootElement, "/events", "post"));
+        Assert.True(HasSecurity(document.RootElement, "/events/{id}/book", "post"));
+        Assert.False(HasSecurity(document.RootElement, "/auth/login", "post"));
+    }
+
+    private static bool HasSecurity(JsonElement root, string path, string method) =>
+        root.GetProperty("paths")
+            .GetProperty(path)
+            .GetProperty(method)
+            .TryGetProperty("security", out var security) &&
+        security.GetArrayLength() > 0;
+
+    private async Task<string> RegisterUserAsync()
     {
         var login = $"user-{Guid.NewGuid():N}";
 
         var register = await _client.PostAsJsonAsync("/auth/register", new
         {
             login,
-            password = Password,
-            role = role.ToString()
+            password = Password
         });
         Assert.Equal(HttpStatusCode.NoContent, register.StatusCode);
 
+        return login;
+    }
+
+    private async Task<string> LoginAsync(string login, string password)
+    {
         var loginResponse = await _client.PostAsJsonAsync("/auth/login", new
         {
             login,
-            password = Password
+            password
         });
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
 
@@ -318,6 +497,15 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         return token.AccessToken;
     }
 
+    private async Task<HttpClient> CreateUserClientAsync()
+    {
+        var login = await RegisterUserAsync();
+        return AuthorizedClient(await LoginAsync(login, Password));
+    }
+
+    private async Task<HttpClient> CreateAdminClientAsync() =>
+        AuthorizedClient(await LoginAsync(AdminLogin, AdminPassword));
+
     private HttpClient AuthorizedClient(string token)
     {
         var client = _factory.CreateClient();
@@ -325,9 +513,12 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         return client;
     }
 
-    private async Task<EventResponse> CreateEventAsync(HttpClient client, int totalSeats = 5)
+    private async Task<EventResponse> CreateEventAsync(
+        HttpClient client,
+        int totalSeats = 5,
+        DateTime? startAt = null)
     {
-        var response = await CreateEventRequestAsync(client, totalSeats);
+        var response = await CreateEventRequestAsync(client, totalSeats, startAt);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
         var created = await response.Content.ReadFromJsonAsync<EventResponse>();
@@ -338,17 +529,31 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
 
     private static Task<HttpResponseMessage> CreateEventRequestAsync(
         HttpClient client,
-        int totalSeats = 5)
+        int totalSeats = 5,
+        DateTime? startAt = null)
     {
-        var startAt = DateTime.UtcNow.AddDays(30);
+        var start = startAt ?? DateTime.UtcNow.AddDays(30);
 
         return client.PostAsync("/events", JsonContent.Create(new
         {
             title = "Smoke event",
             description = "Composition root",
-            startAt,
-            endAt = startAt.AddHours(1),
+            startAt = start,
+            endAt = start.AddHours(1),
             totalSeats
+        }));
+    }
+
+    private static Task<HttpResponseMessage> UpdateEventRequestAsync(HttpClient client, Guid id)
+    {
+        var start = DateTime.UtcNow.AddDays(31);
+
+        return client.PutAsync($"/events/{id}", JsonContent.Create(new
+        {
+            title = "Updated smoke event",
+            description = "Composition root",
+            startAt = start,
+            endAt = start.AddHours(1)
         }));
     }
 
@@ -361,12 +566,10 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     private async Task<(HttpClient AdminClient, HttpClient UserClient, Guid EventId, Guid BookingId)>
         CreateBookingWithClientsAsync(int totalSeats = 5)
     {
-        var adminToken = await RegisterAndLoginAsync(UserRole.Admin);
-        var adminClient = AuthorizedClient(adminToken);
+        var adminClient = await CreateAdminClientAsync();
         var created = await CreateEventAsync(adminClient, totalSeats);
 
-        var userToken = await RegisterAndLoginAsync(UserRole.User);
-        var userClient = AuthorizedClient(userToken);
+        var userClient = await CreateUserClientAsync();
 
         var response = await userClient.PostAsync($"/events/{created.Id}/book", content: null);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);

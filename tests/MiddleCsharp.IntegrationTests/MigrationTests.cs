@@ -13,7 +13,7 @@ public sealed class MigrationTests : RepositoryTestBase
     }
 
     [Fact]
-    public async Task Migrate_AppliesInitialCreateAndAddUsersMigrations()
+    public async Task Migrate_AppliesAllMigrations()
     {
         // Act
         var appliedMigrations = await Context.Database.GetAppliedMigrationsAsync();
@@ -25,6 +25,12 @@ public sealed class MigrationTests : RepositoryTestBase
         Assert.Contains(
             appliedMigrations,
             migration => migration.EndsWith("AddUsersAndBookingOwners", StringComparison.Ordinal));
+        Assert.Contains(
+            appliedMigrations,
+            migration => migration.EndsWith("WidenPasswordHash", StringComparison.Ordinal));
+        Assert.Contains(
+            appliedMigrations,
+            migration => migration.EndsWith("NormalizeUserLogins", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -140,6 +146,56 @@ public sealed class MigrationTests : RepositoryTestBase
         await using var context = CreateContext();
         Assert.Null(await context.Events.SingleOrDefaultAsync(evt => evt.Id == createdEvent.Id));
         Assert.Null(await context.Bookings.SingleOrDefaultAsync(stored => stored.Id == booking.Id));
+    }
+
+    [Fact]
+    public async Task Schema_UsersPasswordHash_IsWideEnoughForPbkdf2()
+    {
+        // Act
+        var maxLength = await Context.Database
+            .SqlQueryRaw<int>(
+                """
+                SELECT character_maximum_length AS "Value"
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'users'
+                  AND column_name = 'password_hash'
+                """)
+            .SingleAsync();
+
+        // Assert
+        Assert.Equal(256, maxLength);
+    }
+
+    [Fact]
+    public async Task Migrate_NormalizesExistingLoginsToLowerCase()
+    {
+        // Arrange: a database created before the login normalization migration.
+        await Context.Database.EnsureDeletedAsync();
+
+        var migrator = Context.Database.GetService<IMigrator>();
+        await migrator.MigrateAsync("AddUsersAndBookingOwners");
+
+        var userId = Guid.NewGuid();
+
+        await Context.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO users (id, login, password_hash, role)
+            VALUES ({0}, 'MixedCase', 'TEST-PASSWORD-HASH', 'User');
+            """,
+            userId);
+
+        // Act
+        await migrator.MigrateAsync();
+
+        // Assert
+        var storedLogin = await Context.Database
+            .SqlQueryRaw<string>(
+                """SELECT login AS "Value" FROM users WHERE id = {0}""",
+                userId)
+            .SingleAsync();
+
+        Assert.Equal("mixedcase", storedLogin);
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using MiddleCsharp.Application.Exceptions;
 using MiddleCsharp.Domain.Enums;
 
 namespace MiddleCsharp.IntegrationTests;
@@ -45,24 +45,39 @@ public sealed class UserRepositoryTests : RepositoryTestBase
         await AddUserAsync("alice");
 
         // Act + Assert
-        await Assert.ThrowsAsync<DbUpdateException>(
+        var exception = await Assert.ThrowsAsync<DuplicateKeyException>(
             () => AddUserAsync("alice"));
+
+        Assert.Equal("IX_users_login", exception.ConstraintName);
     }
 
     [Fact]
-    public async Task AddAsync_LoginIsCaseSensitive()
+    public async Task AddAsync_LoginDifferingOnlyByCase_ThrowsUniqueViolation()
     {
         // Arrange
         await AddUserAsync("alice");
 
-        // Act
-        var upperCase = await AddUserAsync("ALICE");
+        // Act + Assert
+        await Assert.ThrowsAsync<DuplicateKeyException>(() => AddUserAsync("ALICE"));
+    }
 
-        // Assert
-        Assert.NotNull(await Users.GetByLoginAsync("alice"));
-        Assert.NotNull(await Users.GetByLoginAsync("ALICE"));
-        Assert.NotEqual(
-            (await Users.GetByLoginAsync("alice"))!.Id,
-            upperCase.Id);
+    [Fact]
+    public async Task AnyAdminAsync_WithoutAdmins_ReturnsFalse()
+    {
+        // Arrange
+        await AddUserAsync("alice", UserRole.User);
+
+        // Act & Assert
+        Assert.False(await Users.AnyAdminAsync());
+    }
+
+    [Fact]
+    public async Task AnyAdminAsync_WithAdmin_ReturnsTrue()
+    {
+        // Arrange
+        await AddUserAsync("root", UserRole.Admin);
+
+        // Act & Assert
+        Assert.True(await Users.AnyAdminAsync());
     }
 }

@@ -23,7 +23,9 @@ internal sealed class TestApplication : IDisposable
     public TestApplication(
         TimeProvider? timeProvider = null,
         Action<DbContextOptionsBuilder>? configureDb = null,
-        int maxActiveBookingsPerUser = BookingOptions.DefaultMaxActiveBookingsPerUser)
+        int maxActiveBookingsPerUser = BookingOptions.DefaultMaxActiveBookingsPerUser,
+        AdminSeedOptions? adminSeed = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var databaseName = Guid.NewGuid().ToString();
         var services = new ServiceCollection();
@@ -41,16 +43,21 @@ internal sealed class TestApplication : IDisposable
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<AdminSeeder>();
         services.AddScoped<BookingProcessor>();
         services.AddSingleton<ISeatReservationLock, SeatReservationLock>();
-        services.AddSingleton<IPasswordHasher, Sha256PasswordHasher>();
+        services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.AddSingleton<ITokenGenerator, StubTokenGenerator>();
         services.AddSingleton<IOptions<BookingOptions>>(
             Options.Create(new BookingOptions
             {
                 MaxActiveBookingsPerUser = maxActiveBookingsPerUser
             }));
+        services.AddSingleton<IOptions<AdminSeedOptions>>(
+            Options.Create(adminSeed ?? new AdminSeedOptions()));
         services.AddSingleton(timeProvider ?? TimeProvider.System);
+
+        configureServices?.Invoke(services);
 
         _serviceProvider = services.BuildServiceProvider(
             new ServiceProviderOptions
