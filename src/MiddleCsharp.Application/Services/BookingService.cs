@@ -53,6 +53,7 @@ internal sealed class BookingService : IBookingService
             var evt = await _events.GetByIdForUpdateAsync(eventId, cancellationToken)
                 ?? throw new EventNotFoundException(eventId);
 
+            // StartAt is a UTC wall-clock value (see Event), so compare it with UTC now.
             var now = _timeProvider.GetUtcNow().UtcDateTime;
 
             if (evt.StartAt <= now)

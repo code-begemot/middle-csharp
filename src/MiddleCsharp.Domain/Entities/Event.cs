@@ -69,6 +69,8 @@ public class Event
         AvailableSeats = (int)Math.Min(TotalSeats, (long)AvailableSeats + count);
     }
 
+    // StartAt/EndAt are UTC instants stored as timestamp without time zone. The Kind is
+    // cleared so Npgsql and JSON keep the existing contract without a "Z" suffix.
     private static DateTime NormalizeToUnspecified(DateTime value) =>
         DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
 }

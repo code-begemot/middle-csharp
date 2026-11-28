@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MiddleCsharp.Application.DTOs;
@@ -228,6 +230,60 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task BookPastEvent_WithOffsetAndUtcForms_Returns400ForBoth()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        using var userClient = await CreateUserClientAsync();
+
+        var instant = DateTimeOffset.UtcNow.AddHours(-1);
+        var offset = TimeSpan.FromHours(3);
+
+        var offsetStart = instant.ToOffset(offset)
+            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+        var utcStart = instant.UtcDateTime
+            .ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) + "Z";
+        var end = instant.AddHours(2).UtcDateTime
+            .ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) + "Z";
+
+        var offsetEvent = await CreateEventRawAsync(adminClient, offsetStart, end);
+        var utcEvent = await CreateEventRawAsync(adminClient, utcStart, end);
+
+        // Act
+        var offsetBooking = await userClient.PostAsync($"/events/{offsetEvent.Id}/book", content: null);
+        var utcBooking = await userClient.PostAsync($"/events/{utcEvent.Id}/book", content: null);
+
+        // Assert
+        Assert.Equal(offsetEvent.StartAt, utcEvent.StartAt);
+        Assert.Equal(HttpStatusCode.BadRequest, offsetBooking.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, utcBooking.StatusCode);
+    }
+
+    [Fact]
+    public async Task BookFutureEvent_WithOffset_ReturnsAccepted()
+    {
+        // Arrange
+        using var adminClient = await CreateAdminClientAsync();
+        using var userClient = await CreateUserClientAsync();
+
+        var instant = DateTimeOffset.UtcNow.AddHours(1);
+        var offset = TimeSpan.FromHours(3);
+
+        var start = instant.ToOffset(offset)
+            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+        var end = instant.AddHours(1).ToOffset(offset)
+            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
+
+        var created = await CreateEventRawAsync(adminClient, start, end);
+
+        // Act
+        var response = await userClient.PostAsync($"/events/{created.Id}/book", content: null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
     }
 
     [Fact]
@@ -542,6 +598,33 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
             endAt = start.AddHours(1),
             totalSeats
         }));
+    }
+
+    private static async Task<EventResponse> CreateEventRawAsync(
+        HttpClient client,
+        string startAt,
+        string endAt)
+    {
+        var json = $$"""
+        {
+            "title": "Timezone event",
+            "description": "Raw date strings",
+            "startAt": "{{startAt}}",
+            "endAt": "{{endAt}}",
+            "totalSeats": 5
+        }
+        """;
+
+        var response = await client.PostAsync(
+            "/events",
+            new StringContent(json, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var created = await response.Content.ReadFromJsonAsync<EventResponse>();
+        Assert.NotNull(created);
+
+        return created;
     }
 
     private static Task<HttpResponseMessage> UpdateEventRequestAsync(HttpClient client, Guid id)

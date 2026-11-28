@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using MiddleCsharp.Domain.Entities;
 
 namespace MiddleCsharp.Application.DTOs;
@@ -17,9 +18,11 @@ public abstract class EventRequestBase : IValidatableObject
     public string? Description { get; set; }
 
     [Required(ErrorMessage = "StartAt is required.")]
+    [JsonConverter(typeof(UtcDateTimeJsonConverter))]
     public DateTime? StartAt { get; set; }
 
     [Required(ErrorMessage = "EndAt is required.")]
+    [JsonConverter(typeof(UtcDateTimeJsonConverter))]
     public DateTime? EndAt { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
