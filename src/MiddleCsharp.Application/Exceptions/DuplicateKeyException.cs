@@ -7,7 +7,7 @@ namespace MiddleCsharp.Application.Exceptions;
 public sealed class DuplicateKeyException : Exception
 {
     public DuplicateKeyException(string? constraintName)
-        : base($"Unique constraint '{constraintName ?? "<unknown>"}' was violated.")
+        : base("A record with the same unique value already exists.")
     {
         ConstraintName = constraintName;
     }
