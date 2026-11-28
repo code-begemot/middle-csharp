@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.OpenApi;
 using MiddleCsharp.Application;
 using MiddleCsharp.Infrastructure;
+using MiddleCsharp.Presentation.Authentication;
 using MiddleCsharp.Presentation.Filters;
 using MiddleCsharp.Presentation.Hosting;
 using MiddleCsharp.Presentation.Middleware;
@@ -21,7 +23,22 @@ builder.Services
 builder.Services.Configure<MvcOptions>(
     options => options.Filters.Add<ProblemDetailsContentTypeFilter>());
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "JWT из ответа POST /auth/login. Вставьте только токен, без префикса Bearer."
+    });
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+    });
+});
 builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>
@@ -54,6 +71,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 
 builder.Services.AddApplicationServices(builder.Configuration);
 builder.Services.AddInfrastructureServices(builder.Configuration);
+builder.Services.AddJwtAuthentication(builder.Configuration);
 
 var app = builder.Build();
 
@@ -73,6 +91,9 @@ if (HttpsRedirectionPolicy.IsEnabled(app.Configuration))
 {
     app.UseHttpsRedirection();
 }
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 

@@ -39,17 +39,27 @@ public sealed class ExceptionHandlingMiddleware
     {
         var (statusCode, title, type, detail) = exception switch
         {
-            EventValidationException => (
+            EventValidationException or
+            UserValidationException or
+            EventAlreadyStartedException => (
                 StatusCodes.Status400BadRequest,
                 "Validation failed",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                exception.Message),
+            BookingAccessDeniedException => (
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                "https://tools.ietf.org/html/rfc9110#section-15.5.4",
                 exception.Message),
             NotFoundException => (
                 StatusCodes.Status404NotFound,
                 "Resource not found",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.5",
                 exception.Message),
-            NoAvailableSeatsException => (
+            NoAvailableSeatsException or
+            ActiveBookingLimitExceededException or
+            BookingAlreadyCancelledException or
+            BookingNotCancellableException => (
                 StatusCodes.Status409Conflict,
                 "Conflict",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.10",
