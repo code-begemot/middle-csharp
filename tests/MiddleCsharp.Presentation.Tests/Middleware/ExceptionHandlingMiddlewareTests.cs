@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using MiddleCsharp.Domain.Enums;
 using MiddleCsharp.Domain.Exceptions;
 using MiddleCsharp.Presentation.Middleware;
 
@@ -89,6 +90,84 @@ public class ExceptionHandlingMiddlewareTests
         Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.10", problem.Type);
         Assert.True(problem.Extensions.ContainsKey("traceId"));
     }
+
+    [Fact]
+    public async Task InvokeAsync_EventAlreadyStarted_Returns400ProblemDetails()
+    {
+        // Arrange
+        var exception = new EventAlreadyStartedException(
+            EventId,
+            new DateTime(2025, 1, 10, 10, 0, 0));
+
+        // Act
+        var (context, problem) = await InvokeAsync(exception);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType!);
+        Assert.Equal("Validation failed", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.1", problem.Type);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_UserValidation_Returns400ProblemDetails()
+    {
+        // Arrange
+        var exception = new UserValidationException("Invalid login or password.");
+
+        // Act
+        var (context, problem) = await InvokeAsync(exception);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType!);
+        Assert.Equal("Validation failed", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.1", problem.Type);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_BookingAccessDenied_Returns403ProblemDetails()
+    {
+        // Arrange
+        var exception = new BookingAccessDeniedException(EventId);
+
+        // Act
+        var (context, problem) = await InvokeAsync(exception);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType!);
+        Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
+        Assert.Equal("Forbidden", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.4", problem.Type);
+    }
+
+    [Theory]
+    [MemberData(nameof(ConflictExceptions))]
+    public async Task InvokeAsync_BookingConflict_Returns409ProblemDetails(Exception exception)
+    {
+        // Act
+        var (context, problem) = await InvokeAsync(exception);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType!);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
+        Assert.Equal("Conflict", problem.Title);
+        Assert.Equal(exception.Message, problem.Detail);
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.10", problem.Type);
+    }
+
+    public static TheoryData<Exception> ConflictExceptions => new()
+    {
+        new ActiveBookingLimitExceededException(EventId, 10),
+        new BookingAlreadyCancelledException(EventId),
+        new BookingNotCancellableException(EventId, BookingStatus.Rejected),
+        new NoAvailableSeatsException()
+    };
 
     [Fact]
     public async Task InvokeAsync_UnexpectedException_Returns500WithoutInternalDetails()

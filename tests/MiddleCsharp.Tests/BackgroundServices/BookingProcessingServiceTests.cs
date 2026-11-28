@@ -184,16 +184,23 @@ public class BookingProcessingServiceTests
     {
         using var scope = app.CreateScope();
         var eventService = scope.ServiceProvider.GetRequiredService<IEventService>();
+        var startAt = DateTime.UtcNow.AddDays(30);
 
-        return (await eventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 10))).Id;
+        return (await eventService.CreateAsync(
+            TestData.NewCreateCommand(
+                startAt: startAt,
+                endAt: startAt.AddHours(1),
+                totalSeats: 10))).Id;
     }
 
     private static async Task<BookingInfo> CreateBookingAsync(TestApplication app, Guid eventId)
     {
+        var user = await app.CreateUserAsync();
+
         using var scope = app.CreateScope();
         var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
 
-        return await bookingService.CreateBookingAsync(eventId);
+        return await bookingService.CreateBookingAsync(eventId, user.Id);
     }
 
     private static async Task<BookingStatus> GetStatusAsync(TestApplication app, Guid bookingId)

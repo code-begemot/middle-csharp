@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiddleCsharp.Application.Abstractions.Persistence;
 using MiddleCsharp.Domain.Entities;
+using MiddleCsharp.Domain.Enums;
 using MiddleCsharp.Infrastructure.Persistence;
 using MiddleCsharp.Infrastructure.Persistence.Repositories;
 using Npgsql;
@@ -19,6 +20,7 @@ public abstract class RepositoryTestBase : IAsyncLifetime
     internal AppDbContext Context { get; private set; } = null!;
     internal IEventRepository Events { get; private set; } = null!;
     internal IBookingRepository Bookings { get; private set; } = null!;
+    internal IUserRepository Users { get; private set; } = null!;
     internal IUnitOfWork UnitOfWork { get; private set; } = null!;
 
     public async Task InitializeAsync()
@@ -30,6 +32,7 @@ public abstract class RepositoryTestBase : IAsyncLifetime
 
         Events = new EventRepository(Context);
         Bookings = new BookingRepository(Context);
+        Users = new UserRepository(Context);
         UnitOfWork = new UnitOfWork(Context);
     }
 
@@ -68,12 +71,38 @@ public abstract class RepositoryTestBase : IAsyncLifetime
         return evt;
     }
 
+    protected async Task<User> AddUserAsync(
+        string? login = null,
+        UserRole role = UserRole.User)
+    {
+        var user = User.Create(
+            login ?? $"user-{Guid.NewGuid():N}",
+            "TEST-PASSWORD-HASH",
+            role);
+
+        await Users.AddAsync(user);
+        await UnitOfWork.SaveChangesAsync();
+
+        return user;
+    }
+
     protected async Task<Booking> AddPendingBookingAsync(
         Guid eventId,
         DateTime? createdAt = null)
     {
+        var user = await AddUserAsync();
+
+        return await AddPendingBookingAsync(eventId, user.Id, createdAt);
+    }
+
+    protected async Task<Booking> AddPendingBookingAsync(
+        Guid eventId,
+        Guid userId,
+        DateTime? createdAt = null)
+    {
         var booking = Booking.CreatePending(
             eventId,
+            userId,
             createdAt ?? new DateTime(2025, 1, 10, 10, 0, 0, DateTimeKind.Utc));
 
         await Bookings.AddAsync(booking);

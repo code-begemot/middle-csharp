@@ -1,11 +1,13 @@
 using MiddleCsharp.Domain.Entities;
 using MiddleCsharp.Domain.Enums;
+using MiddleCsharp.Domain.Exceptions;
 
 namespace MiddleCsharp.Tests.Models;
 
 public class BookingTests
 {
     private static readonly Guid EventId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid UserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly DateTime CreatedAt = new(2025, 1, 10, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime ProcessedAt = new(2025, 1, 10, 10, 0, 5, DateTimeKind.Utc);
 
@@ -13,11 +15,12 @@ public class BookingTests
     public void CreatePending_InitializesPendingBooking()
     {
         // Act
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
 
         // Assert
         Assert.NotEqual(Guid.Empty, booking.Id);
         Assert.Equal(EventId, booking.EventId);
+        Assert.Equal(UserId, booking.UserId);
         Assert.Equal(BookingStatus.Pending, booking.Status);
         Assert.Equal(CreatedAt, booking.CreatedAt);
         Assert.Null(booking.ProcessedAt);
@@ -27,14 +30,28 @@ public class BookingTests
     public void CreatePending_EmptyEventId_Throws()
     {
         // Act & Assert
-        Assert.Throws<ArgumentException>(() => Booking.CreatePending(Guid.Empty, CreatedAt));
+        Assert.Throws<ArgumentException>(() => Booking.CreatePending(Guid.Empty, UserId, CreatedAt));
+    }
+
+    [Fact]
+    public void CreatePending_EmptyUserId_Throws()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentException>(() => Booking.CreatePending(EventId, Guid.Empty, CreatedAt));
+    }
+
+    [Fact]
+    public void CreatePending_DefaultCreatedAt_Throws()
+    {
+        // Act & Assert
+        Assert.Throws<ArgumentException>(() => Booking.CreatePending(EventId, UserId, default));
     }
 
     [Fact]
     public void Confirm_SetsStatusAndProcessedAt()
     {
         // Arrange
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
 
         // Act
         booking.Confirm(ProcessedAt);
@@ -48,7 +65,7 @@ public class BookingTests
     public void Reject_SetsStatusAndProcessedAt()
     {
         // Arrange
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
 
         // Act
         booking.Reject(ProcessedAt);
@@ -62,7 +79,7 @@ public class BookingTests
     public void Confirm_WhenAlreadyProcessed_Throws()
     {
         // Arrange
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
         booking.Confirm(ProcessedAt);
 
         // Act & Assert
@@ -70,17 +87,10 @@ public class BookingTests
     }
 
     [Fact]
-    public void CreatePending_DefaultCreatedAt_Throws()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentException>(() => Booking.CreatePending(EventId, default));
-    }
-
-    [Fact]
     public void Confirm_DefaultProcessedAt_Throws()
     {
         // Arrange
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
 
         // Act & Assert
         Assert.Throws<ArgumentException>(() => booking.Confirm(default));
@@ -92,10 +102,84 @@ public class BookingTests
     public void Reject_AfterConfirmation_Throws()
     {
         // Arrange
-        var booking = Booking.CreatePending(EventId, CreatedAt);
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
         booking.Confirm(ProcessedAt);
 
         // Act & Assert
         Assert.Throws<InvalidOperationException>(() => booking.Reject(ProcessedAt));
+    }
+
+    [Fact]
+    public void Cancel_PendingBooking_SetsCancelledStatusAndProcessedAt()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+
+        // Act
+        booking.Cancel(ProcessedAt);
+
+        // Assert
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal(ProcessedAt, booking.ProcessedAt);
+    }
+
+    [Fact]
+    public void Cancel_ConfirmedBooking_Succeeds()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+        booking.Confirm(ProcessedAt);
+
+        // Act
+        booking.Cancel(ProcessedAt.AddMinutes(1));
+
+        // Assert
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+    }
+
+    [Fact]
+    public void Cancel_WhenAlreadyCancelled_Throws()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+        booking.Cancel(ProcessedAt);
+
+        // Act & Assert
+        Assert.Throws<BookingAlreadyCancelledException>(
+            () => booking.Cancel(ProcessedAt.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void Cancel_RejectedBooking_Throws()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+        booking.Reject(ProcessedAt);
+
+        // Act & Assert
+        Assert.Throws<BookingNotCancellableException>(
+            () => booking.Cancel(ProcessedAt.AddMinutes(1)));
+    }
+
+    [Fact]
+    public void Cancel_DefaultCancelledAt_Throws()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+
+        // Act & Assert
+        Assert.Throws<ArgumentException>(() => booking.Cancel(default));
+        Assert.Equal(BookingStatus.Pending, booking.Status);
+    }
+
+    [Fact]
+    public void Confirm_AfterCancellation_Throws()
+    {
+        // Arrange
+        var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
+        booking.Cancel(ProcessedAt);
+
+        // Act & Assert
+        Assert.Throws<InvalidOperationException>(() => booking.Confirm(ProcessedAt.AddMinutes(1)));
     }
 }
