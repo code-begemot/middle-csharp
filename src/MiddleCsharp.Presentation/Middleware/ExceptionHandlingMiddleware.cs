@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using MiddleCsharp.Application.Exceptions;
 using MiddleCsharp.Domain.Exceptions;
 
 namespace MiddleCsharp.Presentation.Middleware;
@@ -39,6 +40,11 @@ public sealed class ExceptionHandlingMiddleware
     {
         var (statusCode, title, type, detail) = exception switch
         {
+            InvalidCredentialsException => (
+                StatusCodes.Status401Unauthorized,
+                "Unauthorized",
+                "https://tools.ietf.org/html/rfc9110#section-15.5.2",
+                exception.Message),
             EventValidationException or
             UserValidationException or
             EventAlreadyStartedException => (
@@ -59,7 +65,8 @@ public sealed class ExceptionHandlingMiddleware
             NoAvailableSeatsException or
             ActiveBookingLimitExceededException or
             BookingAlreadyCancelledException or
-            BookingNotCancellableException => (
+            BookingNotCancellableException or
+            DuplicateKeyException => (
                 StatusCodes.Status409Conflict,
                 "Conflict",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.10",

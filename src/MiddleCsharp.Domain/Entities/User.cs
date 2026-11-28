@@ -15,11 +15,14 @@ public class User
     {
     }
 
+    public static string NormalizeLogin(string? login) =>
+        login?.Trim().ToLowerInvariant() ?? string.Empty;
+
     public static User Create(string login, string passwordHash, UserRole role = UserRole.User)
     {
-        var normalizedLogin = login?.Trim();
+        var normalizedLogin = NormalizeLogin(login);
 
-        if (string.IsNullOrWhiteSpace(normalizedLogin))
+        if (normalizedLogin.Length == 0)
         {
             throw new UserValidationException("Login is required.");
         }

@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MiddleCsharp.Application.Options;
 
@@ -7,31 +8,22 @@ namespace MiddleCsharp.Presentation.Authentication;
 
 internal static class JwtAuthenticationExtensions
 {
-    public static IServiceCollection AddJwtAuthentication(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddJwtAuthentication(this IServiceCollection services)
     {
-        var options = configuration
-            .GetSection(JwtOptions.SectionName)
-            .Get<JwtOptions>();
-
-        if (options is null)
-        {
-            throw new InvalidOperationException("Jwt section is not configured.");
-        }
-
-        if (options.Secret.Length < JwtOptions.MinSecretLength)
-        {
-            throw new InvalidOperationException(
-                $"Jwt:Secret must be at least {JwtOptions.MinSecretLength} characters long.");
-        }
-
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(jwt =>
+            .AddJwtBearer();
+
+        // JwtOptions are bound and validated once the host configuration is complete,
+        // so validation options and the test host can override the section.
+        services
+            .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+            .Configure<IOptions<JwtOptions>>((bearer, jwtOptions) =>
             {
-                jwt.MapInboundClaims = false;
-                jwt.TokenValidationParameters = new TokenValidationParameters
+                var options = jwtOptions.Value;
+
+                bearer.MapInboundClaims = false;
+                bearer.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
                     ValidIssuer = options.Issuer,

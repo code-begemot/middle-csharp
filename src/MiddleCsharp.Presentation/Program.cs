@@ -8,6 +8,7 @@ using MiddleCsharp.Presentation.Authentication;
 using MiddleCsharp.Presentation.Filters;
 using MiddleCsharp.Presentation.Hosting;
 using MiddleCsharp.Presentation.Middleware;
+using MiddleCsharp.Presentation.Swagger;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,10 +35,7 @@ builder.Services.AddSwaggerGen(options =>
         In = ParameterLocation.Header,
         Description = "JWT из ответа POST /auth/login. Вставьте только токен, без префикса Bearer."
     });
-    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
-    {
-        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
-    });
+    options.OperationFilter<AuthorizeOperationFilter>();
 });
 builder.Services.AddProblemDetails(options =>
 {
@@ -71,11 +69,12 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 
 builder.Services.AddApplicationServices(builder.Configuration);
 builder.Services.AddInfrastructureServices(builder.Configuration);
-builder.Services.AddJwtAuthentication(builder.Configuration);
+builder.Services.AddJwtAuthentication();
 
 var app = builder.Build();
 
 await app.Services.MigrateDatabaseAsync();
+await app.Services.SeedAdminAsync();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages();

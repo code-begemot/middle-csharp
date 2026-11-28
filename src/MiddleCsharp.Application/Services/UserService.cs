@@ -1,6 +1,7 @@
 using MiddleCsharp.Application.Abstractions.Persistence;
 using MiddleCsharp.Application.Abstractions.Security;
 using MiddleCsharp.Application.DTOs;
+using MiddleCsharp.Application.Exceptions;
 using MiddleCsharp.Domain.Entities;
 using MiddleCsharp.Domain.Enums;
 using MiddleCsharp.Domain.Exceptions;
@@ -9,7 +10,8 @@ namespace MiddleCsharp.Application.Services;
 
 internal sealed class UserService : IUserService
 {
-    private const string InvalidCredentialsMessage = "Invalid login or password.";
+    private const string LoginAlreadyTakenMessage = "Login is already taken.";
+    private const string LoginUniqueIndex = "IX_users_login";
 
     private readonly IUserRepository _users;
     private readonly IUnitOfWork _unitOfWork;
@@ -32,29 +34,43 @@ internal sealed class UserService : IUserService
         RegisterRequest request,
         CancellationToken cancellationToken = default)
     {
-        var login = request.Login.Trim();
+        var login = User.NormalizeLogin(request.Login);
 
         if (await _users.GetByLoginAsync(login, cancellationToken) is not null)
         {
-            throw new UserValidationException("Login is already taken.");
+            throw new UserValidationException(LoginAlreadyTakenMessage);
         }
 
         var passwordHash = _passwordHasher.Hash(request.Password);
-        var user = User.Create(login, passwordHash, request.Role ?? UserRole.User);
+        var user = User.Create(login, passwordHash, UserRole.User);
 
         await _users.AddAsync(user, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DuplicateKeyException exception) when (exception.ConstraintName is null or LoginUniqueIndex)
+        {
+            // Another request registered the same login between the check and the insert.
+            throw new UserValidationException(LoginAlreadyTakenMessage);
+        }
     }
 
     public async Task<LoginResponse> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await _users.GetByLoginAsync(request.Login.Trim(), cancellationToken);
+        var user = await _users.GetByLoginAsync(User.NormalizeLogin(request.Login), cancellationToken);
 
-        if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+        // Verify runs even for an unknown login: the decoy hash keeps the response
+        // time the same and does not reveal whether the user exists.
+        var passwordHash = user?.PasswordHash ?? _passwordHasher.DecoyHash;
+        var passwordMatches = _passwordHasher.Verify(request.Password, passwordHash);
+
+        if (user is null || !passwordMatches)
         {
-            throw new UserValidationException(InvalidCredentialsMessage);
+            throw new InvalidCredentialsException();
         }
 
         var token = _tokenGenerator.Generate(user);

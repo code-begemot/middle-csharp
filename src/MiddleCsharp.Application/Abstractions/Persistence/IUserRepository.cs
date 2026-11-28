@@ -6,5 +6,7 @@ public interface IUserRepository
 {
     Task<User?> GetByLoginAsync(string login, CancellationToken cancellationToken = default);
 
+    Task<bool> AnyAdminAsync(CancellationToken cancellationToken = default);
+
     Task AddAsync(User user, CancellationToken cancellationToken = default);
 }

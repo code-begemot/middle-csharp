@@ -18,7 +18,6 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
-    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(
         typeof(ValidationProblemDetails),
@@ -37,7 +36,6 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
-    [AllowAnonymous]
     [ProducesResponseType(
         typeof(LoginResponse),
         StatusCodes.Status200OK,
@@ -45,6 +43,10 @@ public class AuthController : ControllerBase
     [ProducesResponseType(
         typeof(ValidationProblemDetails),
         StatusCodes.Status400BadRequest,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status401Unauthorized,
         "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
