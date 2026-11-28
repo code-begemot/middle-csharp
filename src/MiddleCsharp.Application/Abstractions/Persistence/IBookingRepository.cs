@@ -8,7 +8,11 @@ public interface IBookingRepository
 
     Task<Booking?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<Booking?> GetForProcessingAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Booking?> GetByIdWithEventForUpdateAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountActiveByUserAsync(Guid userId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Guid>> GetPendingIdsAsync(CancellationToken cancellationToken = default);
 

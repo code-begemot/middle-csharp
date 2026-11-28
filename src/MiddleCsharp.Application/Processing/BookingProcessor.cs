@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using MiddleCsharp.Application.Abstractions.Persistence;
 using MiddleCsharp.Application.Concurrency;
-using MiddleCsharp.Domain.Entities;
 using MiddleCsharp.Domain.Enums;
 
 namespace MiddleCsharp.Application.Processing;
@@ -32,28 +31,41 @@ internal sealed class BookingProcessor
     {
         try
         {
-            var booking = await _bookings.GetByIdForUpdateAsync(bookingId, cancellationToken);
+            // The same lock serializes confirmation with booking creation and cancellation,
+            // so a booking cancelled by a user cannot be confirmed by the background worker afterwards.
+            await _seatReservationLock.WaitAsync(cancellationToken);
 
-            if (booking is null || booking.Status != BookingStatus.Pending)
+            try
             {
-                _logger.LogWarning(
-                    "Booking {BookingId} was skipped because it is missing or no longer pending",
-                    bookingId);
+                _unitOfWork.ClearChanges();
 
-                return false;
+                var booking = await _bookings.GetByIdForUpdateAsync(bookingId, cancellationToken);
+
+                if (booking is null || booking.Status != BookingStatus.Pending)
+                {
+                    _logger.LogWarning(
+                        "Booking {BookingId} was skipped because it is missing or no longer pending",
+                        bookingId);
+
+                    return false;
+                }
+
+                var processedAt = _timeProvider.GetUtcNow().UtcDateTime;
+                booking.Confirm(processedAt);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                _logger.LogInformation(
+                    "Booking {BookingId} for event {EventId} confirmed at {ProcessedAt}",
+                    booking.Id,
+                    booking.EventId,
+                    processedAt);
+
+                return true;
             }
-
-            var processedAt = _timeProvider.GetUtcNow().UtcDateTime;
-            booking.Confirm(processedAt);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-            _logger.LogInformation(
-                "Booking {BookingId} for event {EventId} confirmed at {ProcessedAt}",
-                booking.Id,
-                booking.EventId,
-                processedAt);
-
-            return true;
+            finally
+            {
+                _seatReservationLock.Release();
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -78,7 +90,7 @@ internal sealed class BookingProcessor
             {
                 _unitOfWork.ClearChanges();
 
-                var booking = await _bookings.GetForProcessingAsync(bookingId, cancellationToken);
+                var booking = await _bookings.GetByIdWithEventForUpdateAsync(bookingId, cancellationToken);
 
                 if (booking is null || booking.Status != BookingStatus.Pending)
                 {
