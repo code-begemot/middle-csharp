@@ -3,7 +3,93 @@
 # Перед запуском поднимите PostgreSQL: docker compose up -d
 # Данные сохраняются в volume и переживают перезапуск приложения.
 
-### Список событий: первая страница, 10 элементов по умолчанию
+### Регистрация администратора: 204 No Content
+POST {{middle_csharp_HostAddress}}/auth/register
+Content-Type: application/json
+
+{
+  "login": "admin",
+  "password": "secret123",
+  "role": "Admin"
+}
+
+### Вход администратора: 200 OK и accessToken
+# @name adminLogin
+POST {{middle_csharp_HostAddress}}/auth/login
+Content-Type: application/json
+
+{
+  "login": "admin",
+  "password": "secret123"
+}
+
+### Регистрация обычного пользователя: роль User по умолчанию
+POST {{middle_csharp_HostAddress}}/auth/register
+Content-Type: application/json
+
+{
+  "login": "alice",
+  "password": "secret123"
+}
+
+### Вход пользователя
+# @name userLogin
+POST {{middle_csharp_HostAddress}}/auth/login
+Content-Type: application/json
+
+{
+  "login": "alice",
+  "password": "secret123"
+}
+
+### Неверный пароль: 400 с тем же сообщением, что и для неизвестного логина
+POST {{middle_csharp_HostAddress}}/auth/login
+Content-Type: application/json
+
+{
+  "login": "alice",
+  "password": "wrong-password"
+}
+
+### Создать событие: доступно только Admin
+POST {{middle_csharp_HostAddress}}/events
+Content-Type: application/json
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+
+{
+  "title": "Meeting",
+  "description": "Sprint planning",
+  "startAt": "2030-01-10T10:00:00",
+  "endAt": "2030-01-10T11:00:00",
+  "totalSeats": 3
+}
+
+### Создать событие без токена: 401 Unauthorized
+POST {{middle_csharp_HostAddress}}/events
+Content-Type: application/json
+
+{
+  "title": "Meeting",
+  "description": "Sprint planning",
+  "startAt": "2030-01-10T10:00:00",
+  "endAt": "2030-01-10T11:00:00",
+  "totalSeats": 3
+}
+
+### Создать событие с токеном User: 403 Forbidden
+POST {{middle_csharp_HostAddress}}/events
+Content-Type: application/json
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+{
+  "title": "Meeting",
+  "description": "Sprint planning",
+  "startAt": "2030-01-10T10:00:00",
+  "endAt": "2030-01-10T11:00:00",
+  "totalSeats": 3
+}
+
+### Список событий: доступен без токена
 GET {{middle_csharp_HostAddress}}/events
 Accept: application/json
 
@@ -12,34 +98,14 @@ GET {{middle_csharp_HostAddress}}/events?title=meet
 Accept: application/json
 
 ### Фильтр по датам: начинаются не раньше from и заканчиваются не позже to
-GET {{middle_csharp_HostAddress}}/events?from=2025-01-01T00:00:00&to=2025-12-31T23:59:59
+GET {{middle_csharp_HostAddress}}/events?from=2030-01-01T00:00:00&to=2030-12-31T23:59:59
 Accept: application/json
 
 ### Комбинированная фильтрация + пагинация
-GET {{middle_csharp_HostAddress}}/events?title=team&from=2025-01-01T00:00:00&to=2025-12-31T23:59:59&page=2&pageSize=5
+GET {{middle_csharp_HostAddress}}/events?title=team&from=2030-01-01T00:00:00&to=2030-12-31T23:59:59&page=2&pageSize=5
 Accept: application/json
 
-### Фильтр по названию и верхней границе дат
-GET {{middle_csharp_HostAddress}}/events?title=team&to=2025-01-12T11:00:00
-Accept: application/json
-
-### Невалидная пагинация: 400 Bad Request
-GET {{middle_csharp_HostAddress}}/events?page=0
-Accept: application/json
-
-### Создать событие
-POST {{middle_csharp_HostAddress}}/events
-Content-Type: application/json
-
-{
-  "title": "Meeting",
-  "description": "Sprint planning",
-  "startAt": "2025-01-10T10:00:00",
-  "endAt": "2025-01-10T11:00:00",
-  "totalSeats": 3
-}
-
-### Событие по id (подставь id из ответа POST)
+### Событие по id (подставь id из ответа POST /events)
 GET {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
 Accept: application/json
 
@@ -47,37 +113,65 @@ Accept: application/json
 GET {{middle_csharp_HostAddress}}/events/11111111-1111-1111-1111-111111111111
 Accept: application/json
 
-### Обновить событие целиком
+### Обновить событие целиком: только Admin
 PUT {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
 Content-Type: application/json
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 
 {
   "title": "Meeting (updated)",
   "description": "Sprint planning v2",
-  "startAt": "2025-01-10T10:00:00",
-  "endAt": "2025-01-10T12:00:00"
+  "startAt": "2030-01-10T10:00:00",
+  "endAt": "2030-01-10T12:00:00"
 }
 
-### Удалить событие
+### Удалить событие: только Admin
 DELETE {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 
-### Создать бронь на событие: 202 Accepted и Location
+### Создать бронь: нужен токен, 202 Accepted и Location
 # Подставь id события из ответа POST /events
 POST {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000/book
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+### Бронь без токена: 401 Unauthorized
+POST {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000/book
+
+### Прошедшее событие: 400 Bad Request
+# Создай событие с startAt в прошлом и попробуй забронировать его
+
+### Бронь сверх лимита мест: 409 Conflict
+# Повтори запрос больше totalSeats раз
 
 ### Проверить свободные места: availableSeats уменьшается после каждой брони
 GET {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
 Accept: application/json
 
-### Бронь сверх лимита мест: 409 Conflict в формате Problem Details
-# Повтори запрос больше totalSeats раз
-POST {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000/book
-
-### Статус брони: сначала Pending, после обработки Confirmed
+### Статус своей брони: сначала Pending, после обработки Confirmed
 # Подставь id брони из ответа POST /events/{id}/book
 GET {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 Accept: application/json
 
-### Бронь по несуществующему id: 404 в формате Problem Details
+### Чужая бронь: 403 Forbidden
+# Подставь id брони, созданной другим пользователем
 GET {{middle_csharp_HostAddress}}/bookings/11111111-1111-1111-1111-111111111111
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+Accept: application/json
+
+### Отменить свою бронь: 204 No Content
+DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+### Повторная отмена: 409 Conflict
+DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+### Админ отменяет чужую бронь: 204 No Content
+DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+
+### Бронь по несуществующему id: 404 в формате Problem Details
+GET {{middle_csharp_HostAddress}}/bookings/22222222-2222-2222-2222-222222222222
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 Accept: application/json
