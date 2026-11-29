@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using MiddleCsharp.Bookings.Application.Abstractions.Persistence;
 using MiddleCsharp.Bookings.Application.Concurrency;
 using MiddleCsharp.Bookings.Application.Messaging;
+using MiddleCsharp.Bookings.Domain.Entities;
 using MiddleCsharp.Bookings.Domain.Enums;
 using MiddleCsharp.Contracts;
 
@@ -9,8 +10,6 @@ namespace MiddleCsharp.Bookings.Application.Processing;
 
 internal sealed class BookingProcessor
 {
-    private const int SeatsPerBooking = 1;
-
     private readonly IBookingRepository _bookings;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IBookingStateLock _bookingStateLock;
@@ -38,6 +37,8 @@ internal sealed class BookingProcessor
     {
         try
         {
+            BookingConfirmed? message = null;
+
             // The same lock serializes confirmation with creation and cancellation,
             // so a booking cancelled by a user cannot be confirmed afterwards.
             await _bookingStateLock.WaitAsync(cancellationToken);
@@ -61,21 +62,29 @@ internal sealed class BookingProcessor
                 booking.Confirm(processedAt);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-                // The status is committed first; Kafka is told only afterwards.
-                await PublishConfirmedAsync(booking.Id, booking.EventId, booking.UserId, processedAt, cancellationToken);
-
-                _logger.LogInformation(
-                    "Booking {BookingId} for event {EventId} confirmed at {ProcessedAt}",
+                message = new BookingConfirmed(
                     booking.Id,
                     booking.EventId,
+                    booking.UserId,
+                    Booking.SeatsPerBooking,
                     processedAt);
-
-                return true;
             }
             finally
             {
                 _bookingStateLock.Release();
             }
+
+            // The status is committed first; Kafka is told only afterwards, outside the
+            // critical section, so a slow broker cannot block other booking transitions.
+            await PublishConfirmedAsync(message!, cancellationToken);
+
+            _logger.LogInformation(
+                "Booking {BookingId} for event {EventId} confirmed at {ProcessedAt}",
+                message!.BookingId,
+                message.EventId,
+                message.ConfirmedAt);
+
+            return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -89,17 +98,12 @@ internal sealed class BookingProcessor
     }
 
     private async Task PublishConfirmedAsync(
-        Guid bookingId,
-        Guid eventId,
-        Guid userId,
-        DateTime confirmedAt,
+        BookingConfirmed message,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _publisher.PublishConfirmedAsync(
-                new BookingConfirmed(bookingId, eventId, userId, SeatsPerBooking, confirmedAt),
-                cancellationToken);
+            await _publisher.PublishConfirmedAsync(message, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -112,7 +116,7 @@ internal sealed class BookingProcessor
             _logger.LogError(
                 exception,
                 "Booking {BookingId} was confirmed but BookingConfirmed was not published",
-                bookingId);
+                message.BookingId);
         }
     }
 

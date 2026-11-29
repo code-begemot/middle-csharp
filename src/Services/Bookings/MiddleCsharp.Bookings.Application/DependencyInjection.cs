@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MiddleCsharp.Bookings.Application.Concurrency;
+using MiddleCsharp.Bookings.Application.Messaging;
 using MiddleCsharp.Bookings.Application.Options;
 using MiddleCsharp.Bookings.Application.Processing;
 using MiddleCsharp.Bookings.Application.Services;
@@ -19,6 +20,7 @@ public static class DependencyInjection
 
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<BookingProcessor>();
+        services.AddScoped<IBookingRejectedHandler, BookingRejectedHandler>();
 
         services
             .AddOptions<BookingOptions>()

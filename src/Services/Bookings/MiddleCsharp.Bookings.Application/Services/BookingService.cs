@@ -14,8 +14,6 @@ namespace MiddleCsharp.Bookings.Application.Services;
 
 internal sealed class BookingService : IBookingService
 {
-    private const int SeatsPerBooking = 1;
-
     private readonly IBookingRepository _bookings;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IBookingStateLock _bookingStateLock;
@@ -111,6 +109,8 @@ internal sealed class BookingService : IBookingService
         bool isAdmin,
         CancellationToken cancellationToken = default)
     {
+        BookingCancelled? message = null;
+
         await _bookingStateLock.WaitAsync(cancellationToken);
 
         try
@@ -130,7 +130,12 @@ internal sealed class BookingService : IBookingService
 
             if (seatWasReserved)
             {
-                await PublishCancelledAsync(booking, cancelledAt, cancellationToken);
+                message = new BookingCancelled(
+                    booking.Id,
+                    booking.EventId,
+                    booking.UserId,
+                    Booking.SeatsPerBooking,
+                    cancelledAt);
             }
         }
         catch
@@ -142,23 +147,22 @@ internal sealed class BookingService : IBookingService
         {
             _bookingStateLock.Release();
         }
+
+        // Publishing outside the lock keeps the critical section short: a slow or
+        // unavailable broker cannot block every other booking transition.
+        if (message is not null)
+        {
+            await PublishCancelledAsync(message, cancellationToken);
+        }
     }
 
     private async Task PublishCancelledAsync(
-        Booking booking,
-        DateTime cancelledAt,
+        BookingCancelled message,
         CancellationToken cancellationToken)
     {
         try
         {
-            await _publisher.PublishCancelledAsync(
-                new BookingCancelled(
-                    booking.Id,
-                    booking.EventId,
-                    booking.UserId,
-                    SeatsPerBooking,
-                    cancelledAt),
-                cancellationToken);
+            await _publisher.PublishCancelledAsync(message, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -171,7 +175,7 @@ internal sealed class BookingService : IBookingService
             _logger.LogError(
                 exception,
                 "Booking {BookingId} was cancelled but BookingCancelled was not published",
-                booking.Id);
+                message.BookingId);
         }
     }
 

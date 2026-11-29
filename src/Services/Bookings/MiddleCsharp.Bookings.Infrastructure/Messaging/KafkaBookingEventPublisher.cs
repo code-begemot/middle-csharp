@@ -42,6 +42,8 @@ internal sealed class KafkaBookingEventPublisher : IBookingEventPublisher, IDisp
         BookingConfirmed message,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         var payload = JsonSerializer.Serialize(message, KafkaJson.Options);
 
         return ProduceAsync(
@@ -58,6 +60,8 @@ internal sealed class KafkaBookingEventPublisher : IBookingEventPublisher, IDisp
         BookingCancelled message,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         var payload = JsonSerializer.Serialize(message, KafkaJson.Options);
 
         return ProduceAsync(

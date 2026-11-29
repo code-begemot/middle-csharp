@@ -152,6 +152,7 @@ services:
       Jwt__Issuer: MiddleCsharp
       Jwt__Audience: MiddleCsharp.Client
       Kafka__BootstrapServers: kafka:29092
+      Kafka__ConsumerGroup: bookings-service
     ports:
       - "5103:8080"
     depends_on:

@@ -33,6 +33,7 @@ internal sealed class TestApplication : IDisposable
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<BookingProcessor>();
+        services.AddScoped<IBookingRejectedHandler, BookingRejectedHandler>();
         services.AddScoped<BookingProcessingService>();
         services.AddSingleton<IBookingStateLock, BookingStateLock>();
         services.AddSingleton<IBookingEventPublisher, FakeBookingEventPublisher>();
@@ -117,6 +118,16 @@ internal sealed class TestApplication : IDisposable
         var booking = await context.Bookings.SingleAsync(stored => stored.Id == bookingId);
 
         booking.Reject(processedAt);
+        await context.SaveChangesAsync();
+    }
+
+    public async Task CancelDirectlyAsync(Guid bookingId, DateTime cancelledAt)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<BookingsDbContext>();
+        var booking = await context.Bookings.SingleAsync(stored => stored.Id == bookingId);
+
+        booking.Cancel(cancelledAt);
         await context.SaveChangesAsync();
     }
 

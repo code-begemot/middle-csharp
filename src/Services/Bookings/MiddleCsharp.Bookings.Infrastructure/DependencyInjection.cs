@@ -32,9 +32,13 @@ public static class DependencyInjection
             .Validate(
                 options => !string.IsNullOrWhiteSpace(options.BootstrapServers),
                 "Kafka:BootstrapServers is required.")
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.ConsumerGroup),
+                "Kafka:ConsumerGroup is required.")
             .ValidateOnStart();
 
         services.AddSingleton<IBookingEventPublisher, KafkaBookingEventPublisher>();
+        services.AddHostedService<BookingRejectedConsumer>();
 
         services
             .AddOptions<JwtOptions>()
