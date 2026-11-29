@@ -96,7 +96,9 @@ public sealed class MigrationTests
             WHERE schemaname = current_schema()
               AND tablename = 'booking_reservations'
             """));
-        Assert.Contains("FK_booking_reservations_events_event_id", foreignKeys);
+        // Rejected reservations are stored for events that may not exist, so the
+        // projection intentionally has no foreign key back to events.
+        Assert.Empty(foreignKeys);
         Assert.DoesNotContain("bookings", tables);
     }
 

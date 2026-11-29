@@ -96,15 +96,6 @@ namespace MiddleCsharp.Events.Infrastructure.Migrations
 
                     b.ToTable("events", (string)null);
                 });
-
-            modelBuilder.Entity("MiddleCsharp.Events.Domain.Entities.BookingReservation", b =>
-                {
-                    b.HasOne("MiddleCsharp.Events.Domain.Entities.Event", null)
-                        .WithMany()
-                        .HasForeignKey("EventId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
 #pragma warning restore 612, 618
         }
     }

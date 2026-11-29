@@ -38,11 +38,9 @@ internal sealed class BookingReservationConfiguration : IEntityTypeConfiguration
             .HasColumnName("released_at")
             .HasColumnType("timestamp with time zone");
 
+        // No foreign key to events on purpose: a rejected reservation is stored even when
+        // the event is unknown, so the rejection can be published back to Bookings.
+        // Referential integrity here would turn that path into a database error.
         builder.HasIndex(reservation => reservation.EventId);
-
-        builder.HasOne<Event>()
-            .WithMany()
-            .HasForeignKey(reservation => reservation.EventId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

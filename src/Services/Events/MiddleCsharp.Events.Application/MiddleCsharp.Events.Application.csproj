@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MiddleCsharp.Events.Tests" />
+    <InternalsVisibleTo Include="MiddleCsharp.IntegrationTests" />
   </ItemGroup>
 
 </Project>
