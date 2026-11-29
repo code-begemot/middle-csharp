@@ -1,0 +1,142 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using MiddleCsharp.Events.Application.DTOs;
+
+namespace MiddleCsharp.Events.Tests.Hosting;
+
+public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
+{
+    private readonly EventsApplicationFactory _factory;
+    private readonly HttpClient _client;
+
+    public EventsHttpTests(EventsApplicationFactory factory)
+    {
+        _factory = factory;
+        _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task GetEvents_Anonymous_ReturnsOk()
+    {
+        var response = await _client.GetAsync("/events");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task CreateEvent_WithoutToken_Returns401ProblemDetails()
+    {
+        var response = await CreateEventAsync(_client);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task CreateEvent_WithUserToken_Returns403ProblemDetails()
+    {
+        using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "User"));
+
+        var response = await CreateEventAsync(client);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task CreateEvent_WithAdminToken_ReturnsCreated()
+    {
+        using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "Admin"));
+
+        var response = await CreateEventAsync(client);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var created = await response.Content.ReadFromJsonAsync<EventResponse>();
+        Assert.NotNull(created);
+        Assert.Equal(5, created.TotalSeats);
+        Assert.Equal(5, created.AvailableSeats);
+        Assert.NotNull(response.Headers.Location);
+    }
+
+    [Fact]
+    public async Task UpdateAndDelete_WithAdminToken_ReturnNoContent()
+    {
+        using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "Admin"));
+        var created = await CreateEventAsync(client);
+        var id = (await created.Content.ReadFromJsonAsync<EventResponse>())!.Id;
+
+        var update = await client.PutAsync($"/events/{id}", JsonContent.Create(new
+        {
+            title = "Updated",
+            description = "Updated description",
+            startAt = DateTime.UtcNow.AddDays(40),
+            endAt = DateTime.UtcNow.AddDays(40).AddHours(1)
+        }));
+
+        var delete = await client.DeleteAsync($"/events/{id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetUnknownEvent_Returns404ProblemDetails()
+    {
+        var response = await _client.GetAsync($"/events/{Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task PatchEvents_Returns405()
+    {
+        var response = await _client.PatchAsync("/events", content: null);
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Swagger_ProtectsOnlyAdminOperations()
+    {
+        var response = await _client.GetAsync("/swagger/v1/swagger.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.False(HasSecurity(document.RootElement, "/events", "get"));
+        Assert.True(HasSecurity(document.RootElement, "/events", "post"));
+    }
+
+    private HttpClient AuthorizedClient(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static Task<HttpResponseMessage> CreateEventAsync(HttpClient client)
+    {
+        var start = DateTime.UtcNow.AddDays(30);
+
+        return client.PostAsync("/events", JsonContent.Create(new
+        {
+            title = "HTTP test event",
+            description = "Created by an HTTP test",
+            startAt = start,
+            endAt = start.AddHours(1),
+            totalSeats = 5
+        }));
+    }
+
+    private static bool HasSecurity(JsonElement root, string path, string method) =>
+        root.GetProperty("paths")
+            .GetProperty(path)
+            .GetProperty(method)
+            .TryGetProperty("security", out var security) &&
+        security.GetArrayLength() > 0;
+}

@@ -1,0 +1,173 @@
+using System.Text.Json;
+using Confluent.Kafka;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MiddleCsharp.Contracts;
+using MiddleCsharp.Events.Application.Messaging;
+
+namespace MiddleCsharp.Events.Infrastructure.Messaging;
+
+/// <summary>
+/// Long-running Kafka subscriber. The Confluent consumer is blocking, so the loop
+/// runs on the background-service thread. Each message gets its own DI scope because
+/// the repositories and the DbContext are scoped, while the hosted service is a singleton.
+/// </summary>
+internal sealed class BookingEventsConsumer : BackgroundService
+{
+    private readonly KafkaOptions _options;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<BookingEventsConsumer> _logger;
+
+    public BookingEventsConsumer(
+        IOptions<KafkaOptions> options,
+        IServiceScopeFactory scopeFactory,
+        ILogger<BookingEventsConsumer> logger)
+    {
+        _options = options.Value;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var config = new ConsumerConfig
+        {
+            BootstrapServers = _options.BootstrapServers,
+            GroupId = _options.ConsumerGroup,
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+            EnableAutoCommit = false,
+            AllowAutoCreateTopics = false
+        };
+
+        using var consumer = new ConsumerBuilder<string, string>(config).Build();
+        consumer.Subscribe(new[] { KafkaTopics.BookingConfirmed, KafkaTopics.BookingCancelled });
+
+        _logger.LogInformation(
+            "Kafka consumer started: group {ConsumerGroup}, topics {Topics}",
+            _options.ConsumerGroup,
+            string.Join(", ", KafkaTopics.BookingConfirmed, KafkaTopics.BookingCancelled));
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                ConsumeResult<string, string>? result;
+
+                try
+                {
+                    result = consumer.Consume(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (ConsumeException exception)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Kafka consume error: {Reason}",
+                        exception.Error.Reason);
+
+                    await DelayAfterErrorAsync(stoppingToken);
+                    continue;
+                }
+
+                if (result?.Message is null)
+                {
+                    continue;
+                }
+
+                await ProcessAsync(result, stoppingToken);
+
+                try
+                {
+                    consumer.Commit(result);
+                }
+                catch (KafkaException exception)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Failed to commit offset for {Topic} partition {Partition} at {Offset}",
+                        result.Topic,
+                        result.Partition.Value,
+                        result.Offset.Value);
+                }
+            }
+        }
+        finally
+        {
+            consumer.Close();
+            _logger.LogInformation("Kafka consumer stopped");
+        }
+    }
+
+    private async Task ProcessAsync(
+        ConsumeResult<string, string> result,
+        CancellationToken cancellationToken)
+    {
+        var topic = result.Topic;
+        var key = result.Message.Key;
+        var value = result.Message.Value;
+
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var handler = scope.ServiceProvider.GetRequiredService<IBookingEventHandler>();
+
+            if (topic == KafkaTopics.BookingConfirmed)
+            {
+                var message = JsonSerializer.Deserialize<BookingConfirmed>(value, KafkaJson.Options)
+                    ?? throw new JsonException("BookingConfirmed payload is empty.");
+
+                await handler.HandleConfirmedAsync(message, cancellationToken);
+                return;
+            }
+
+            if (topic == KafkaTopics.BookingCancelled)
+            {
+                var message = JsonSerializer.Deserialize<BookingCancelled>(value, KafkaJson.Options)
+                    ?? throw new JsonException("BookingCancelled payload is empty.");
+
+                await handler.HandleCancelledAsync(message, cancellationToken);
+                return;
+            }
+
+            _logger.LogWarning("Ignoring a message from an unknown topic {Topic}", topic);
+        }
+        catch (JsonException exception)
+        {
+            // A malformed message is committed to keep the partition moving.
+            _logger.LogError(
+                exception,
+                "Ignoring malformed {Topic} message with key {Key}",
+                topic,
+                key);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            // A single bad message must not stop the subscriber.
+            _logger.LogError(
+                exception,
+                "Failed to process {Topic} message with key {Key}",
+                topic,
+                key);
+        }
+    }
+
+    private static async Task DelayAfterErrorAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+}

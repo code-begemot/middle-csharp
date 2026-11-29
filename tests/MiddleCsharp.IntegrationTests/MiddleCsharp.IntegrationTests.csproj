@@ -21,9 +21,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\MiddleCsharp.Application\MiddleCsharp.Application.csproj" />
-    <ProjectReference Include="..\..\src\MiddleCsharp.Domain\MiddleCsharp.Domain.csproj" />
-    <ProjectReference Include="..\..\src\MiddleCsharp.Infrastructure\MiddleCsharp.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Users\MiddleCsharp.Users.Application\MiddleCsharp.Users.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Users\MiddleCsharp.Users.Domain\MiddleCsharp.Users.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Users\MiddleCsharp.Users.Infrastructure\MiddleCsharp.Users.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Events\MiddleCsharp.Events.Application\MiddleCsharp.Events.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Events\MiddleCsharp.Events.Domain\MiddleCsharp.Events.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Events\MiddleCsharp.Events.Infrastructure\MiddleCsharp.Events.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Services\Bookings\MiddleCsharp.Bookings.Application\MiddleCsharp.Bookings.Application.csproj" />
+    <ProjectReference Include="..\..\src\Services\Bookings\MiddleCsharp.Bookings.Domain\MiddleCsharp.Bookings.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Services\Bookings\MiddleCsharp.Bookings.Infrastructure\MiddleCsharp.Bookings.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

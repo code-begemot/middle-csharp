@@ -1,0 +1,99 @@
+using System.Net;
+using System.Net.Http.Json;
+using MiddleCsharp.Users.Application.DTOs;
+
+namespace MiddleCsharp.Users.Tests.Hosting;
+
+public sealed class UsersHttpTests : IClassFixture<UsersApplicationFactory>
+{
+    private const string Password = "secret123";
+
+    private readonly HttpClient _client;
+
+    public UsersHttpTests(UsersApplicationFactory factory)
+    {
+        _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task Register_NewUser_ReturnsNoContent()
+    {
+        var response = await _client.PostAsJsonAsync("/auth/register", new
+        {
+            login = $"user-{Guid.NewGuid():N}",
+            password = Password
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Register_DuplicateLogin_ReturnsProblemDetailsBadRequest()
+    {
+        // Arrange
+        var login = $"user-{Guid.NewGuid():N}";
+        await _client.PostAsJsonAsync("/auth/register", new { login, password = Password });
+
+        // Act
+        var response = await _client.PostAsJsonAsync("/auth/register", new { login, password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Register_MissingPassword_ReturnsValidationProblem()
+    {
+        var response = await _client.PostAsJsonAsync("/auth/register", new
+        {
+            login = $"user-{Guid.NewGuid():N}"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Login_ValidCredentials_ReturnsToken()
+    {
+        // Arrange
+        var login = $"user-{Guid.NewGuid():N}";
+        await _client.PostAsJsonAsync("/auth/register", new { login, password = Password });
+
+        // Act
+        var response = await _client.PostAsJsonAsync("/auth/login", new { login, password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var token = await response.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(token);
+        Assert.False(string.IsNullOrWhiteSpace(token.AccessToken));
+        Assert.True(token.ExpiresAt > DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task Login_WrongPassword_ReturnsProblemDetailsBadRequest()
+    {
+        var login = $"user-{Guid.NewGuid():N}";
+        await _client.PostAsJsonAsync("/auth/register", new { login, password = Password });
+
+        var response = await _client.PostAsJsonAsync("/auth/login", new
+        {
+            login,
+            password = "wrong-password"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Swagger_IsAvailable()
+    {
+        var response = await _client.GetAsync("/swagger/v1/swagger.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+}
