@@ -13,6 +13,7 @@ public class Booking
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
     public DateTime? ProcessedAt { get; private set; }
+    public DateTime? CancelledAt { get; private set; }
 
     private Booking()
     {
@@ -67,7 +68,7 @@ public class Booking
         }
 
         Status = BookingStatus.Cancelled;
-        ProcessedAt = cancelledAt;
+        CancelledAt = cancelledAt;
     }
 
     private void Complete(BookingStatus status, DateTime processedAt)

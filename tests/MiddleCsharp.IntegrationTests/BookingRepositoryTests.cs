@@ -249,7 +249,7 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     }
 
     [Fact]
-    public async Task CancelAndSave_PersistsCancelledStatusAndProcessedAt()
+    public async Task CancelAndSave_PersistsCancelledStatusAndCancelledAt()
     {
         // Arrange
         var createdEvent = await AddEventAsync();
@@ -268,7 +268,8 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
             .AsNoTracking()
             .SingleAsync(found => found.Id == booking.Id);
         Assert.Equal(BookingStatus.Cancelled, cancelled.Status);
-        Assert.Equal(cancelledAt, cancelled.ProcessedAt);
+        Assert.Equal(cancelledAt, cancelled.CancelledAt);
+        Assert.Null(cancelled.ProcessedAt);
     }
 
     [Fact]

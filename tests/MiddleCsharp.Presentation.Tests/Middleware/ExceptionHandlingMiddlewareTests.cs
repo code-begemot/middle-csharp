@@ -128,6 +128,25 @@ public class ExceptionHandlingMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeAsync_InvalidCredentials_Returns400ProblemDetails()
+    {
+        // Arrange
+        var exception = new InvalidCredentialsException();
+
+        // Act
+        var (context, problem) = await InvokeAsync(exception);
+
+        // Assert
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.StartsWith("application/problem+json", context.Response.ContentType!);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+        Assert.Equal("Validation failed", problem.Title);
+        Assert.Equal("Invalid login or password.", problem.Detail);
+        Assert.Equal("https://tools.ietf.org/html/rfc9110#section-15.5.1", problem.Type);
+        Assert.True(problem.Extensions.ContainsKey("traceId"));
+    }
+
+    [Fact]
     public async Task InvokeAsync_BookingAccessDenied_Returns403ProblemDetails()
     {
         // Arrange

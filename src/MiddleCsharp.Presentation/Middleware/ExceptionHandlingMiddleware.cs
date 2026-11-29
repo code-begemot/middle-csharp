@@ -40,13 +40,9 @@ public sealed class ExceptionHandlingMiddleware
     {
         var (statusCode, title, type, detail) = exception switch
         {
-            InvalidCredentialsException => (
-                StatusCodes.Status401Unauthorized,
-                "Unauthorized",
-                "https://tools.ietf.org/html/rfc9110#section-15.5.2",
-                exception.Message),
             EventValidationException or
             UserValidationException or
+            InvalidCredentialsException or
             EventAlreadyStartedException => (
                 StatusCodes.Status400BadRequest,
                 "Validation failed",

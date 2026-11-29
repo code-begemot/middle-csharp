@@ -358,6 +358,8 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         var stored = await userClient.GetFromJsonAsync<BookingInfo>($"/bookings/{bookingId}", JsonOptions);
         Assert.NotNull(stored);
         Assert.Equal(BookingStatus.Cancelled, stored.Status);
+        Assert.NotNull(stored.CancelledAt);
+        Assert.Null(stored.ProcessedAt);
 
         var evt = await _client.GetFromJsonAsync<EventResponse>($"/events/{eventId}");
         Assert.NotNull(evt);
@@ -409,7 +411,7 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
     }
 
     [Fact]
-    public async Task Register_WithAdminRoleInBody_CreatesRegularUser()
+    public async Task Register_WithAdminRoleInBody_CreatesAdmin()
     {
         // Arrange
         var login = $"user-{Guid.NewGuid():N}";
@@ -427,11 +429,11 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         using var client = AuthorizedClient(token);
 
         var response = await CreateEventRequestAsync(client);
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
     [Fact]
-    public async Task Login_WrongPasswordAndUnknownLogin_ReturnSameError()
+    public async Task Login_WrongPasswordAndUnknownLogin_ReturnSame400Error()
     {
         // Arrange
         var login = await RegisterUserAsync();
@@ -450,8 +452,8 @@ public sealed class CompositionRootTests : IClassFixture<PresentationApplication
         });
 
         // Assert
-        Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, unknownLogin.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unknownLogin.StatusCode);
         Assert.Equal(
             "application/problem+json",
             wrongPassword.Content.Headers.ContentType?.MediaType);

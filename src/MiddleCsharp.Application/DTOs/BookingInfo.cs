@@ -10,4 +10,5 @@ public class BookingInfo
     public BookingStatus Status { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime? ProcessedAt { get; init; }
+    public DateTime? CancelledAt { get; init; }
 }

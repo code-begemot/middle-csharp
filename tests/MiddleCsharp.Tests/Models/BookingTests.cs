@@ -110,7 +110,7 @@ public class BookingTests
     }
 
     [Fact]
-    public void Cancel_PendingBooking_SetsCancelledStatusAndProcessedAt()
+    public void Cancel_PendingBooking_SetsCancelledStatusAndCancelledAt()
     {
         // Arrange
         var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
@@ -120,21 +120,25 @@ public class BookingTests
 
         // Assert
         Assert.Equal(BookingStatus.Cancelled, booking.Status);
-        Assert.Equal(ProcessedAt, booking.ProcessedAt);
+        Assert.Equal(ProcessedAt, booking.CancelledAt);
+        Assert.Null(booking.ProcessedAt);
     }
 
     [Fact]
-    public void Cancel_ConfirmedBooking_Succeeds()
+    public void Cancel_ConfirmedBooking_KeepsProcessedAtAndSetsCancelledAt()
     {
         // Arrange
         var booking = Booking.CreatePending(EventId, UserId, CreatedAt);
         booking.Confirm(ProcessedAt);
+        var cancelledAt = ProcessedAt.AddMinutes(1);
 
         // Act
-        booking.Cancel(ProcessedAt.AddMinutes(1));
+        booking.Cancel(cancelledAt);
 
         // Assert
         Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Equal(ProcessedAt, booking.ProcessedAt);
+        Assert.Equal(cancelledAt, booking.CancelledAt);
     }
 
     [Fact]

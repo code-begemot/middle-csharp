@@ -37,6 +37,6 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasMany(user => user.Bookings)
             .WithOne(booking => booking.User)
             .HasForeignKey(booking => booking.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

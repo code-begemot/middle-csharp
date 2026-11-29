@@ -38,6 +38,10 @@ internal sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
             .HasColumnName("processed_at")
             .HasColumnType("timestamp with time zone");
 
+        builder.Property(booking => booking.CancelledAt)
+            .HasColumnName("cancelled_at")
+            .HasColumnType("timestamp with time zone");
+
         builder.HasIndex(booking => new { booking.Status, booking.CreatedAt });
         builder.HasIndex(booking => new { booking.UserId, booking.Status });
 
@@ -49,6 +53,6 @@ internal sealed class BookingConfiguration : IEntityTypeConfiguration<Booking>
         builder.HasOne(booking => booking.User)
             .WithMany(user => user.Bookings)
             .HasForeignKey(booking => booking.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

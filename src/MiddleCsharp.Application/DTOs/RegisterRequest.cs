@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using MiddleCsharp.Domain.Entities;
+using MiddleCsharp.Domain.Enums;
 
 namespace MiddleCsharp.Application.DTOs;
 
@@ -18,4 +19,7 @@ public class RegisterRequest
         MinimumLength = UserConstraints.PasswordMinLength,
         ErrorMessage = "Password must be between 6 and 100 characters long.")]
     public string Password { get; set; } = null!;
+
+    [EnumDataType(typeof(UserRole), ErrorMessage = "Role is invalid.")]
+    public UserRole? Role { get; set; }
 }

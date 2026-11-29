@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql;
 
 namespace MiddleCsharp.IntegrationTests;
 
@@ -31,6 +32,12 @@ public sealed class MigrationTests : RepositoryTestBase
         Assert.Contains(
             appliedMigrations,
             migration => migration.EndsWith("NormalizeUserLogins", StringComparison.Ordinal));
+        Assert.Contains(
+            appliedMigrations,
+            migration => migration.EndsWith("AddBookingCancelledAt", StringComparison.Ordinal));
+        Assert.Contains(
+            appliedMigrations,
+            migration => migration.EndsWith("RestrictUserBookingDeletion", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -77,7 +84,7 @@ public sealed class MigrationTests : RepositoryTestBase
             new[] { "available_seats", "description", "end_at", "id", "start_at", "title", "total_seats" },
             eventColumns.OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(
-            new[] { "created_at", "event_id", "id", "processed_at", "status", "user_id" },
+            new[] { "cancelled_at", "created_at", "event_id", "id", "processed_at", "status", "user_id" },
             bookingColumns.OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(
             new[] { "id", "login", "password_hash", "role" },
@@ -115,7 +122,7 @@ public sealed class MigrationTests : RepositoryTestBase
     }
 
     [Fact]
-    public async Task Schema_BookingUserForeignKey_UsesCascadeDelete()
+    public async Task Schema_BookingUserForeignKey_UsesRestrictDelete()
     {
         // Act
         var foreignKeys = await QueryForeignKeysAsync("bookings", "user_id");
@@ -124,7 +131,25 @@ public sealed class MigrationTests : RepositoryTestBase
         var foreignKey = Assert.Single(foreignKeys);
         Assert.Equal("users", foreignKey.ReferencedTable);
         Assert.Equal("id", foreignKey.ReferencedColumn);
-        Assert.Equal("CASCADE", foreignKey.DeleteRule);
+        Assert.Equal("RESTRICT", foreignKey.DeleteRule);
+    }
+
+    [Fact]
+    public async Task DatabaseRestrict_PreventsUserDeletion_WhenBookingExists()
+    {
+        // Arrange
+        var createdEvent = await AddEventAsync();
+        var user = await AddUserAsync();
+        await AddPendingBookingAsync(createdEvent.Id, user.Id);
+
+        // Act
+        var exception = await Assert.ThrowsAsync<PostgresException>(() =>
+            Context.Database.ExecuteSqlRawAsync(
+                "DELETE FROM users WHERE id = {0}",
+                user.Id));
+
+        // Assert
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, exception.SqlState);
     }
 
     [Fact]

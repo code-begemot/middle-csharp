@@ -42,7 +42,7 @@ internal sealed class UserService : IUserService
         }
 
         var passwordHash = _passwordHasher.Hash(request.Password);
-        var user = User.Create(login, passwordHash, UserRole.User);
+        var user = User.Create(login, passwordHash, request.Role ?? UserRole.User);
 
         await _users.AddAsync(user, cancellationToken);
 

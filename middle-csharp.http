@@ -4,7 +4,7 @@
 # Перед запуском поднимите PostgreSQL: docker compose up -d
 # Данные сохраняются в volume и переживают перезапуск приложения.
 
-### Регистрация обычного пользователя: роль User, поле role не принимается
+### Регистрация обычного пользователя: role не указан, создаётся User
 POST {{middle_csharp_HostAddress}}/auth/register
 Content-Type: application/json
 
@@ -35,7 +35,7 @@ Content-Type: application/json
   "password": "secret123"
 }
 
-### Неверный пароль: 401 с тем же сообщением, что и для неизвестного логина
+### Неверный пароль: 400 с тем же сообщением, что и для неизвестного логина
 POST {{middle_csharp_HostAddress}}/auth/login
 Content-Type: application/json
 
@@ -82,8 +82,8 @@ Authorization: Bearer {{userLogin.response.body.$.accessToken}}
   "totalSeats": 3
 }
 
-### Попытка зарегистрироваться администратором: будет создан обычный User
-# Поле role игнорируется — регистрация всегда даёт User
+### Регистрация администратора: role Admin (учебный сценарий для тестирования)
+# В реальном проекте самоповышение до Admin через регистрацию должно быть запрещено
 POST {{middle_csharp_HostAddress}}/auth/register
 Content-Type: application/json
 

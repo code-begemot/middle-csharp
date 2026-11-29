@@ -414,7 +414,8 @@ public class BookingServiceTests : IAsyncLifetime
         // Assert
         var stored = await GetAsync(created.Id);
         Assert.Equal(BookingStatus.Cancelled, stored.Status);
-        Assert.Equal(Now.UtcDateTime, stored.ProcessedAt);
+        Assert.Equal(Now.UtcDateTime, stored.CancelledAt);
+        Assert.Null(stored.ProcessedAt);
         Assert.Equal(2, (await EventService.GetByIdAsync(createdEvent.Id)).AvailableSeats);
     }
 
@@ -431,7 +432,10 @@ public class BookingServiceTests : IAsyncLifetime
         await CancelAsync(created.Id);
 
         // Assert
-        Assert.Equal(BookingStatus.Cancelled, (await GetAsync(created.Id)).Status);
+        var stored = await GetAsync(created.Id);
+        Assert.Equal(BookingStatus.Cancelled, stored.Status);
+        Assert.Equal(ProcessedAt, stored.ProcessedAt);
+        Assert.Equal(Now.UtcDateTime, stored.CancelledAt);
         Assert.Equal(2, (await EventService.GetByIdAsync(createdEvent.Id)).AvailableSeats);
     }
 

@@ -46,10 +46,6 @@ public class AuthController : ControllerBase
         "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
-        StatusCodes.Status401Unauthorized,
-        "application/problem+json")]
-    [ProducesResponseType(
-        typeof(ProblemDetails),
         StatusCodes.Status500InternalServerError,
         "application/problem+json")]
     public async Task<ActionResult<LoginResponse>> Login(
