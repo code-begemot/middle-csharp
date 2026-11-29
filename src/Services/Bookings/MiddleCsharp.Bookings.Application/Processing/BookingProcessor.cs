@@ -68,15 +68,16 @@ internal sealed class BookingProcessor
                     booking.UserId,
                     Booking.SeatsPerBooking,
                     processedAt);
+
+                // Publish while the state is still locked. Otherwise a user could cancel
+                // the freshly confirmed booking and publish BookingCancelled before this
+                // BookingConfirmed is enqueued, leaving a permanently reserved seat.
+                await PublishConfirmedAsync(message, cancellationToken);
             }
             finally
             {
                 _bookingStateLock.Release();
             }
-
-            // The status is committed first; Kafka is told only afterwards, outside the
-            // critical section, so a slow broker cannot block other booking transitions.
-            await PublishConfirmedAsync(message!, cancellationToken);
 
             _logger.LogInformation(
                 "Booking {BookingId} for event {EventId} confirmed at {ProcessedAt}",

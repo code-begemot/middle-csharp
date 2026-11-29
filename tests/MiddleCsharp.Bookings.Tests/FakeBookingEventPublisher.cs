@@ -11,7 +11,9 @@ internal sealed class FakeBookingEventPublisher : IBookingEventPublisher
 
     public Exception? PublishException { get; set; }
 
-    public Task PublishConfirmedAsync(
+    public Func<BookingConfirmed, Task>? ConfirmedPublished { get; set; }
+
+    public async Task PublishConfirmedAsync(
         BookingConfirmed message,
         CancellationToken cancellationToken = default)
     {
@@ -21,7 +23,11 @@ internal sealed class FakeBookingEventPublisher : IBookingEventPublisher
         }
 
         Confirmed.Add(message);
-        return Task.CompletedTask;
+
+        if (ConfirmedPublished is not null)
+        {
+            await ConfirmedPublished(message);
+        }
     }
 
     public Task PublishCancelledAsync(

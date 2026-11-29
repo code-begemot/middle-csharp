@@ -49,6 +49,11 @@ public sealed class ExceptionHandlingMiddleware
                 "Resource not found",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.5",
                 exception.Message),
+            BookingValidationException => (
+                StatusCodes.Status400BadRequest,
+                "Validation failed",
+                "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+                exception.Message),
             ActiveBookingLimitExceededException or
             BookingAlreadyCancelledException or
             BookingNotCancellableException => (

@@ -47,12 +47,12 @@ internal sealed class BookingService : IBookingService
     {
         if (eventId == Guid.Empty)
         {
-            throw new ArgumentException("EventId is required.", nameof(eventId));
+            throw new BookingValidationException("EventId is required.");
         }
 
         if (userId == Guid.Empty)
         {
-            throw new ArgumentException("UserId is required.", nameof(userId));
+            throw new BookingValidationException("UserId is required.");
         }
 
         await _bookingStateLock.WaitAsync(cancellationToken);

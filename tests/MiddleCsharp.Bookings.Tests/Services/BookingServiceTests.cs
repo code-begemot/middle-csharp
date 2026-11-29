@@ -51,16 +51,16 @@ public class BookingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateBookingAsync_EmptyEventId_Throws()
+    public async Task CreateBookingAsync_EmptyEventId_ThrowsValidation()
     {
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<BookingValidationException>(
             () => BookingService.CreateBookingAsync(Guid.Empty, Guid.NewGuid()));
     }
 
     [Fact]
-    public async Task CreateBookingAsync_EmptyUserId_Throws()
+    public async Task CreateBookingAsync_EmptyUserId_ThrowsValidation()
     {
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<BookingValidationException>(
             () => BookingService.CreateBookingAsync(Guid.NewGuid(), Guid.Empty));
     }
 

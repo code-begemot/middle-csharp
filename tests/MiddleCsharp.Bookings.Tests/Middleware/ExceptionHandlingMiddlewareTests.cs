@@ -49,6 +49,18 @@ public class ExceptionHandlingMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeAsync_Validation_Returns400ProblemDetails()
+    {
+        // Act
+        var (context, body) = await InvokeAsync(new BookingValidationException("EventId is required."));
+
+        // Assert
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("application/problem+json", context.Response.ContentType);
+        Assert.Equal(400, Deserialize(body).Status);
+    }
+
+    [Fact]
     public async Task InvokeAsync_UnexpectedException_Returns500WithoutInternalDetails()
     {
         // Act

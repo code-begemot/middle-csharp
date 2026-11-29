@@ -35,6 +35,20 @@ public sealed class BookingsHttpTests : IClassFixture<BookingsApplicationFactory
     }
 
     [Fact]
+    public async Task BookWithEmptyEventId_Returns400ProblemDetails()
+    {
+        // Arrange
+        using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid()));
+
+        // Act
+        var response = await client.PostAsync($"/events/{Guid.Empty}/book", content: null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task BookWithUserToken_ReturnsAcceptedAndOwnerCanRead()
     {
         // Arrange

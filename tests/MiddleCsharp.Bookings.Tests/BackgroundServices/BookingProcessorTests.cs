@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MiddleCsharp.Bookings.Application.Concurrency;
 using MiddleCsharp.Bookings.Application.Processing;
 using MiddleCsharp.Bookings.Domain.Enums;
 
@@ -88,6 +90,34 @@ public class BookingProcessorTests : IDisposable
         // Assert
         Assert.False(processed);
         Assert.Empty(_app.Publisher.Confirmed);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_PublishesConfirmationWhileHoldingTheStateLock()
+    {
+        // Arrange
+        var lockTracker = new TrackingBookingStateLock();
+        using var app = new TestApplication(
+            configureServices: services =>
+                services.Replace(ServiceDescriptor.Singleton<IBookingStateLock>(lockTracker)));
+
+        var booking = await app.CreatePendingBookingAsync(Guid.NewGuid(), _userId, CreatedAt);
+        var lockWasHeld = false;
+
+        app.Publisher.ConfirmedPublished = _ =>
+        {
+            lockWasHeld = lockTracker.IsHeld;
+            return Task.CompletedTask;
+        };
+
+        // Act
+        var processed = await app.Get<BookingProcessor>().ProcessAsync(
+            booking.Id,
+            CancellationToken.None);
+
+        // Assert
+        Assert.True(processed);
+        Assert.True(lockWasHeld);
     }
 
     [Fact]
