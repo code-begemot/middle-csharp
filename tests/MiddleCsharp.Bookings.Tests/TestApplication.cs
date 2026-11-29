@@ -30,11 +30,13 @@ internal sealed class TestApplication : IDisposable
         services.AddDbContext<BookingsDbContext>(options =>
             options.UseInMemoryDatabase(databaseName));
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<BookingProcessor>();
         services.AddScoped<IBookingRejectedHandler, BookingRejectedHandler>();
         services.AddScoped<BookingProcessingService>();
+        services.AddScoped<OutboxPublishService>();
         services.AddSingleton<IBookingStateLock, BookingStateLock>();
         services.AddSingleton<IBookingEventPublisher, FakeBookingEventPublisher>();
         services.AddSingleton<IOptions<BookingOptions>>(
@@ -47,6 +49,12 @@ internal sealed class TestApplication : IDisposable
             {
                 PollingInterval = TimeSpan.FromMilliseconds(10),
                 ProcessingDelay = TimeSpan.Zero
+            }));
+        services.AddSingleton<IOptions<OutboxOptions>>(
+            Options.Create(new OutboxOptions
+            {
+                PollingInterval = TimeSpan.FromMilliseconds(10),
+                BatchSize = 100
             }));
         services.AddSingleton(timeProvider ?? TimeProvider.System);
 
@@ -130,6 +138,33 @@ internal sealed class TestApplication : IDisposable
         booking.Cancel(cancelledAt);
         await context.SaveChangesAsync();
     }
+
+    public async Task<IReadOnlyList<OutboxMessage>> GetPendingOutboxAsync()
+    {
+        await using var scope = _serviceProvider.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<BookingsDbContext>();
+
+        return await context.OutboxMessages
+            .AsNoTracking()
+            .Where(message => message.PublishedAt == null)
+            .OrderBy(message => message.Id)
+            .ToListAsync();
+    }
+
+    public async Task<IReadOnlyList<OutboxMessage>> GetAllOutboxAsync()
+    {
+        await using var scope = _serviceProvider.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<BookingsDbContext>();
+
+        return await context.OutboxMessages
+            .AsNoTracking()
+            .OrderBy(message => message.Id)
+            .ToListAsync();
+    }
+
+    public Task<int> PublishOutboxAsync() =>
+        Services.GetRequiredService<OutboxPublishService>()
+            .PublishPendingAsync(CancellationToken.None);
 
     public void Dispose()
     {

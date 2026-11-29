@@ -12,7 +12,7 @@ public class BookingProcessingServiceTests
         new(2025, 1, 10, 10, 0, 5, TimeSpan.Zero);
 
     [Fact]
-    public async Task ProcessPendingAsync_PendingBooking_ConfirmsAndPublishes()
+    public async Task ProcessPendingAsync_PendingBooking_ConfirmsAndQueuesConfirmation()
     {
         // Arrange
         using var app = new TestApplication(new FixedTimeProvider(Now));
@@ -25,7 +25,7 @@ public class BookingProcessingServiceTests
         // Assert
         Assert.Equal(1, processed);
         Assert.Equal(BookingStatus.Confirmed, (await app.GetBookingAsync(booking.Id)).Status);
-        Assert.Single(app.Publisher.Confirmed);
+        Assert.Single(await app.GetPendingOutboxAsync());
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class BookingProcessingServiceTests
         Assert.Equal(2, processed);
         Assert.Equal(BookingStatus.Confirmed, (await app.GetBookingAsync(first.Id)).Status);
         Assert.Equal(BookingStatus.Confirmed, (await app.GetBookingAsync(second.Id)).Status);
-        Assert.Equal(2, app.Publisher.Confirmed.Count);
+        Assert.Equal(2, (await app.GetPendingOutboxAsync()).Count);
     }
 
     [Fact]

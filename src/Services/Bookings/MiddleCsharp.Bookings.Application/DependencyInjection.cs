@@ -41,7 +41,19 @@ public static class DependencyInjection
                 "BookingProcessing:ProcessingDelay must be zero or greater.")
             .ValidateOnStart();
 
+        services
+            .AddOptions<OutboxOptions>()
+            .Bind(configuration.GetSection(OutboxOptions.SectionName))
+            .Validate(
+                options => options.PollingInterval > TimeSpan.Zero,
+                "Outbox:PollingInterval must be greater than zero.")
+            .Validate(
+                options => options.BatchSize > 0,
+                "Outbox:BatchSize must be greater than zero.")
+            .ValidateOnStart();
+
         services.AddHostedService<BookingProcessingService>();
+        services.AddHostedService<OutboxPublishService>();
 
         return services;
     }

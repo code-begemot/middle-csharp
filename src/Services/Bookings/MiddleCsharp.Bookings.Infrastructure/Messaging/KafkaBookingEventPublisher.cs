@@ -1,16 +1,15 @@
-using System.Text.Json;
 using Confluent.Kafka;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MiddleCsharp.Bookings.Application.Messaging;
-using MiddleCsharp.Contracts;
 
 namespace MiddleCsharp.Bookings.Infrastructure.Messaging;
 
 /// <summary>
-/// Singleton Kafka producer. The producer is a heavy, thread-safe object: it is
-/// created once here and disposed with the host. The message key is the event id,
-/// so all bookings of one event land in the same partition and stay ordered.
+/// Singleton Kafka producer used by the outbox publisher. The producer is a heavy,
+/// thread-safe object: it is created once here and disposed with the host. The message
+/// key is supplied by the outbox row (the event id), so all bookings of one event land
+/// in the same partition and stay ordered.
 /// </summary>
 internal sealed class KafkaBookingEventPublisher : IBookingEventPublisher, IDisposable
 {
@@ -38,37 +37,19 @@ internal sealed class KafkaBookingEventPublisher : IBookingEventPublisher, IDisp
         _producer = new ProducerBuilder<string, string>(config).Build();
     }
 
-    public Task PublishConfirmedAsync(
-        BookingConfirmed message,
+    public Task PublishAsync(
+        string topic,
+        string key,
+        string payload,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var payload = JsonSerializer.Serialize(message, KafkaJson.Options);
-
         return ProduceAsync(
-            KafkaTopics.BookingConfirmed,
+            topic,
             new Message<string, string>
             {
-                Key = message.EventId.ToString(),
-                Value = payload
-            },
-            cancellationToken);
-    }
-
-    public Task PublishCancelledAsync(
-        BookingCancelled message,
-        CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        var payload = JsonSerializer.Serialize(message, KafkaJson.Options);
-
-        return ProduceAsync(
-            KafkaTopics.BookingCancelled,
-            new Message<string, string>
-            {
-                Key = message.EventId.ToString(),
+                Key = key,
                 Value = payload
             },
             cancellationToken);
@@ -99,7 +80,7 @@ internal sealed class KafkaBookingEventPublisher : IBookingEventPublisher, IDisp
                       attempt < PublishAttempts)
             {
                 // The Events service creates the topic at startup. If this producer
-                // wins the race, wait briefly and retry instead of failing the booking.
+                // wins the race, wait briefly and retry instead of dropping the message.
                 _logger.LogWarning(
                     "Topic {Topic} is not available yet (attempt {Attempt}/{Attempts})",
                     topic,

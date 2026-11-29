@@ -1,18 +1,14 @@
-using MiddleCsharp.Contracts;
-
 namespace MiddleCsharp.Bookings.Application.Messaging;
 
 /// <summary>
-/// Port for the outbound integration events. The Kafka implementation lives in
-/// Infrastructure; Application only knows the contract.
+/// Port for publishing a serialized integration event. The transactional outbox stores
+/// topic, key and payload, and the background publisher hands them to this port.
 /// </summary>
 public interface IBookingEventPublisher
 {
-    Task PublishConfirmedAsync(
-        BookingConfirmed message,
-        CancellationToken cancellationToken = default);
-
-    Task PublishCancelledAsync(
-        BookingCancelled message,
+    Task PublishAsync(
+        string topic,
+        string key,
+        string payload,
         CancellationToken cancellationToken = default);
 }

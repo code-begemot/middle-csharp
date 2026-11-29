@@ -1,8 +1,8 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using MiddleCsharp.Bookings.Application.Concurrency;
 using MiddleCsharp.Bookings.Application.Processing;
 using MiddleCsharp.Bookings.Domain.Enums;
+using MiddleCsharp.Contracts;
 
 namespace MiddleCsharp.Bookings.Tests.BackgroundServices;
 
@@ -20,7 +20,7 @@ public class BookingProcessorTests : IDisposable
     public void Dispose() => _app.Dispose();
 
     [Fact]
-    public async Task ProcessAsync_PendingBooking_ConfirmsAndPublishes()
+    public async Task ProcessAsync_PendingBooking_ConfirmsAndQueuesConfirmation()
     {
         // Arrange
         var eventId = Guid.NewGuid();
@@ -36,12 +36,21 @@ public class BookingProcessorTests : IDisposable
         Assert.Equal(BookingStatus.Confirmed, stored.Status);
         Assert.Equal(Now.UtcDateTime, stored.ProcessedAt);
 
-        var published = Assert.Single(_app.Publisher.Confirmed);
-        Assert.Equal(booking.Id, published.BookingId);
-        Assert.Equal(eventId, published.EventId);
-        Assert.Equal(_userId, published.UserId);
-        Assert.Equal(1, published.Seats);
-        Assert.Equal(Now.UtcDateTime, published.ConfirmedAt);
+        var queued = Assert.Single(await _app.GetPendingOutboxAsync());
+        Assert.Equal(KafkaTopics.BookingConfirmed, queued.Topic);
+        Assert.Equal(eventId.ToString(), queued.Key);
+        Assert.Equal(Now.UtcDateTime, queued.CreatedAt);
+        Assert.Null(queued.PublishedAt);
+
+        var message = JsonSerializer.Deserialize<BookingConfirmed>(queued.Payload, KafkaJson.Options);
+        Assert.NotNull(message);
+        Assert.Equal(booking.Id, message.BookingId);
+        Assert.Equal(eventId, message.EventId);
+        Assert.Equal(_userId, message.UserId);
+        Assert.Equal(1, message.Seats);
+        Assert.Equal(Now.UtcDateTime, message.ConfirmedAt);
+
+        Assert.Empty(_app.Publisher.Published);
     }
 
     [Fact]
@@ -50,7 +59,7 @@ public class BookingProcessorTests : IDisposable
         var processed = await Processor.ProcessAsync(Guid.NewGuid(), CancellationToken.None);
 
         Assert.False(processed);
-        Assert.Empty(_app.Publisher.Confirmed);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 
     [Fact]
@@ -66,7 +75,7 @@ public class BookingProcessorTests : IDisposable
         // Assert
         Assert.False(processed);
         Assert.Equal(BookingStatus.Rejected, (await _app.GetBookingAsync(booking.Id)).Status);
-        Assert.Empty(_app.Publisher.Confirmed);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 
     [Fact]
@@ -89,41 +98,14 @@ public class BookingProcessorTests : IDisposable
 
         // Assert
         Assert.False(processed);
-        Assert.Empty(_app.Publisher.Confirmed);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 
     [Fact]
-    public async Task ProcessAsync_PublishesConfirmationWhileHoldingTheStateLock()
+    public async Task ProcessAsync_DoesNotPublishSynchronously()
     {
-        // Arrange
-        var lockTracker = new TrackingBookingStateLock();
-        using var app = new TestApplication(
-            configureServices: services =>
-                services.Replace(ServiceDescriptor.Singleton<IBookingStateLock>(lockTracker)));
-
-        var booking = await app.CreatePendingBookingAsync(Guid.NewGuid(), _userId, CreatedAt);
-        var lockWasHeld = false;
-
-        app.Publisher.ConfirmedPublished = _ =>
-        {
-            lockWasHeld = lockTracker.IsHeld;
-            return Task.CompletedTask;
-        };
-
-        // Act
-        var processed = await app.Get<BookingProcessor>().ProcessAsync(
-            booking.Id,
-            CancellationToken.None);
-
-        // Assert
-        Assert.True(processed);
-        Assert.True(lockWasHeld);
-    }
-
-    [Fact]
-    public async Task ProcessAsync_PublishFailure_KeepsBookingConfirmed()
-    {
-        // Arrange
+        // Arrange: publication is delegated to the outbox worker, so an unavailable
+        // broker must not affect the confirmation transaction.
         var booking = await _app.CreatePendingBookingAsync(Guid.NewGuid(), _userId, CreatedAt);
         _app.Publisher.PublishException = new InvalidOperationException("kafka is down");
 
@@ -133,6 +115,8 @@ public class BookingProcessorTests : IDisposable
         // Assert
         Assert.True(processed);
         Assert.Equal(BookingStatus.Confirmed, (await _app.GetBookingAsync(booking.Id)).Status);
+        Assert.Single(await _app.GetPendingOutboxAsync());
+        Assert.Empty(_app.Publisher.Published);
     }
 
     [Fact]
@@ -148,5 +132,6 @@ public class BookingProcessorTests : IDisposable
             () => Processor.ProcessAsync(booking.Id, cancellationTokenSource.Token));
 
         Assert.Equal(BookingStatus.Pending, (await _app.GetBookingAsync(booking.Id)).Status);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 }

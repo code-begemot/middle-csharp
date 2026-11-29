@@ -18,6 +18,7 @@ public abstract class BookingsRepositoryTestBase : IAsyncLifetime
 
     internal BookingsDbContext Context { get; private set; } = null!;
     internal IBookingRepository Bookings { get; private set; } = null!;
+    internal IOutboxRepository Outbox { get; private set; } = null!;
     internal IUnitOfWork UnitOfWork { get; private set; } = null!;
 
     public async Task InitializeAsync()
@@ -27,6 +28,7 @@ public abstract class BookingsRepositoryTestBase : IAsyncLifetime
         await Context.Database.MigrateAsync();
 
         Bookings = new BookingRepository(Context);
+        Outbox = new OutboxRepository(Context);
         UnitOfWork = new UnitOfWork(Context);
     }
 

@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
 using MiddleCsharp.Bookings.Application.Services;
 using MiddleCsharp.Bookings.Domain.Enums;
 using MiddleCsharp.Bookings.Domain.Exceptions;
+using MiddleCsharp.Contracts;
 
 namespace MiddleCsharp.Bookings.Tests.Services;
 
@@ -37,8 +39,8 @@ public class BookingServiceTests : IDisposable
         Assert.Equal(Now.UtcDateTime, booking.CreatedAt);
         Assert.Null(booking.ProcessedAt);
 
-        Assert.Empty(_app.Publisher.Confirmed);
-        Assert.Empty(_app.Publisher.Cancelled);
+        Assert.Empty(_app.Publisher.Published);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 
     [Fact]
@@ -261,11 +263,11 @@ public class BookingServiceTests : IDisposable
         var stored = await _app.GetBookingAsync(created.Id);
         Assert.Equal(BookingStatus.Cancelled, stored.Status);
         Assert.NotNull(stored.CancelledAt);
-        Assert.Empty(_app.Publisher.Cancelled);
+        Assert.Empty(await _app.GetPendingOutboxAsync());
     }
 
     [Fact]
-    public async Task CancelBookingAsync_ConfirmedBooking_PublishesBookingCancelled()
+    public async Task CancelBookingAsync_ConfirmedBooking_QueuesBookingCancelled()
     {
         // Arrange
         var created = await BookingService.CreateBookingAsync(Guid.NewGuid(), Guid.NewGuid());
@@ -281,17 +283,27 @@ public class BookingServiceTests : IDisposable
         var stored = await _app.GetBookingAsync(created.Id);
         Assert.Equal(BookingStatus.Cancelled, stored.Status);
 
-        var published = Assert.Single(_app.Publisher.Cancelled);
-        Assert.Equal(created.Id, published.BookingId);
-        Assert.Equal(created.EventId, published.EventId);
-        Assert.Equal(created.UserId, published.UserId);
-        Assert.Equal(1, published.Seats);
+        var queued = Assert.Single(await _app.GetPendingOutboxAsync());
+        Assert.Equal(KafkaTopics.BookingCancelled, queued.Topic);
+        Assert.Equal(created.EventId.ToString(), queued.Key);
+        Assert.Equal(Now.UtcDateTime, queued.CreatedAt);
+
+        var message = JsonSerializer.Deserialize<BookingCancelled>(queued.Payload, KafkaJson.Options);
+        Assert.NotNull(message);
+        Assert.Equal(created.Id, message.BookingId);
+        Assert.Equal(created.EventId, message.EventId);
+        Assert.Equal(created.UserId, message.UserId);
+        Assert.Equal(1, message.Seats);
+        Assert.Equal(Now.UtcDateTime, message.CancelledAt);
+
+        Assert.Empty(_app.Publisher.Published);
     }
 
     [Fact]
-    public async Task CancelBookingAsync_PublishFailure_StillCommitsCancellation()
+    public async Task CancelBookingAsync_KafkaUnavailable_StillCommitsCancellation()
     {
-        // Arrange
+        // Arrange: the cancellation is committed with its outbox row; Kafka is not called
+        // on the request path, so an unavailable broker cannot fail the operation.
         var created = await BookingService.CreateBookingAsync(Guid.NewGuid(), Guid.NewGuid());
         await _app.ConfirmDirectlyAsync(created.Id, ProcessedAt);
         _app.Publisher.PublishException = new InvalidOperationException("kafka is down");
@@ -305,6 +317,8 @@ public class BookingServiceTests : IDisposable
         // Assert
         var stored = await _app.GetBookingAsync(created.Id);
         Assert.Equal(BookingStatus.Cancelled, stored.Status);
+        Assert.Single(await _app.GetPendingOutboxAsync());
+        Assert.Empty(_app.Publisher.Published);
     }
 
     [Fact]

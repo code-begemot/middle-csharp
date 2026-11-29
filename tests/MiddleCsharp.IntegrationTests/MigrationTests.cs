@@ -113,6 +113,7 @@ public sealed class MigrationTests
         // Act
         var tables = await QueryTablesAsync(_fixture.BookingsConnectionString);
         var columns = await QueryColumnsAsync(_fixture.BookingsConnectionString, "bookings");
+        var outboxColumns = await QueryColumnsAsync(_fixture.BookingsConnectionString, "outbox_messages");
         var indexes = await PostgresQuery.StringsAsync(
             _fixture.BookingsConnectionString,
             """
@@ -120,6 +121,14 @@ public sealed class MigrationTests
             FROM pg_indexes
             WHERE schemaname = current_schema()
               AND tablename = 'bookings'
+            """);
+        var outboxIndexes = await PostgresQuery.StringsAsync(
+            _fixture.BookingsConnectionString,
+            """
+            SELECT indexname
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = 'outbox_messages'
             """);
         var foreignKeys = await PostgresQuery.StringsAsync(
             _fixture.BookingsConnectionString,
@@ -132,12 +141,18 @@ public sealed class MigrationTests
             """);
 
         // Assert
-        Assert.Equal(new[] { "__EFMigrationsHistory", "bookings" }, tables.OrderBy(name => name));
+        Assert.Equal(
+            new[] { "__EFMigrationsHistory", "bookings", "outbox_messages" },
+            tables.OrderBy(name => name));
         Assert.Equal(
             new[] { "cancelled_at", "created_at", "event_id", "id", "processed_at", "status", "user_id" },
             columns.OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(
+            new[] { "created_at", "id", "key", "payload", "published_at", "topic" },
+            outboxColumns.OrderBy(name => name, StringComparer.Ordinal));
         Assert.Contains("IX_bookings_status_created_at", indexes);
         Assert.Contains("IX_bookings_user_id_status", indexes);
+        Assert.Contains("ix_outbox_messages_pending", outboxIndexes);
         Assert.Empty(foreignKeys);
         Assert.DoesNotContain("events", tables);
         Assert.DoesNotContain("users", tables);
