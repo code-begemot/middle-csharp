@@ -66,6 +66,38 @@ public sealed class BookingEventHandlerIntegrationTests : EventsRepositoryTestBa
         Assert.Equal(1, stored.AvailableSeats);
     }
 
+    [Fact]
+    public async Task HandleCancelled_BeforeConfirmed_PersistsTombstoneAndIgnoresLateConfirmation()
+    {
+        // Arrange: cancellation and confirmation arrive from different topics.
+        var created = await AddEventAsync(totalSeats: 1);
+        var handler = CreateHandler();
+        var bookingId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+
+        // Act
+        await handler.HandleCancelledAsync(
+            new BookingCancelled(bookingId, created.Id, userId, 1, DateTime.UtcNow));
+        await handler.HandleConfirmedAsync(
+            new BookingConfirmed(bookingId, created.Id, userId, 1, DateTime.UtcNow));
+
+        // Assert
+        await using var context = CreateContext();
+        var reservation = await context.BookingReservations
+            .AsNoTracking()
+            .SingleAsync(item => item.BookingId == bookingId);
+
+        Assert.Equal(BookingReservationStatus.Cancelled, reservation.Status);
+        Assert.Equal(created.Id, reservation.EventId);
+
+        var stored = await context.Events
+            .AsNoTracking()
+            .SingleAsync(item => item.Id == created.Id);
+
+        Assert.Equal(1, stored.AvailableSeats);
+        Assert.Empty(_publisher.Messages);
+    }
+
     private BookingEventHandler CreateHandler() =>
         new(
             Events,
