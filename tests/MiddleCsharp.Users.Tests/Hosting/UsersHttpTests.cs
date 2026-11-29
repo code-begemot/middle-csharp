@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
 using MiddleCsharp.Users.Application.DTOs;
@@ -52,6 +53,35 @@ public sealed class UsersHttpTests : IClassFixture<UsersApplicationFactory>
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task Register_WithAdminRoleInBody_CreatesRegularUser()
+    {
+        // Arrange
+        var login = $"user-{Guid.NewGuid():N}";
+
+        // Act
+        var register = await _client.PostAsJsonAsync("/auth/register", new
+        {
+            login,
+            password = Password,
+            role = "Admin"
+        });
+        var response = await _client.PostAsJsonAsync("/auth/login", new { login, password = Password });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.NoContent, register.StatusCode);
+
+        var token = await response.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(token);
+
+        var role = new JwtSecurityTokenHandler()
+            .ReadJwtToken(token.AccessToken)
+            .Claims
+            .Single(claim => claim.Type == "role");
+
+        Assert.Equal("User", role.Value);
     }
 
     [Fact]

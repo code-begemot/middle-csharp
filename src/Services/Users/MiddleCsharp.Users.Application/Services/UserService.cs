@@ -3,7 +3,6 @@ using MiddleCsharp.Users.Application.Abstractions.Security;
 using MiddleCsharp.Users.Application.DTOs;
 using MiddleCsharp.Users.Application.Exceptions;
 using MiddleCsharp.Users.Domain.Entities;
-using MiddleCsharp.Users.Domain.Enums;
 using MiddleCsharp.Users.Domain.Exceptions;
 
 namespace MiddleCsharp.Users.Application.Services;
@@ -42,7 +41,10 @@ internal sealed class UserService : IUserService
         }
 
         var passwordHash = _passwordHasher.Hash(request.Password);
-        var user = User.Create(login, passwordHash, request.Role ?? UserRole.User);
+
+        // Registration always creates a regular user: the role is not taken from the
+        // request, otherwise anyone could grant themselves Admin.
+        var user = User.Create(login, passwordHash);
 
         await _users.AddAsync(user, cancellationToken);
 

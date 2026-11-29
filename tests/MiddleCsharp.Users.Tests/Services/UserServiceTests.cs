@@ -37,23 +37,6 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RegisterAsync_AdminRoleInRequest_CreatesAdmin()
-    {
-        // Act
-        await UserService.RegisterAsync(new RegisterRequest
-        {
-            Login = "admin",
-            Password = "secret123",
-            Role = UserRole.Admin
-        });
-
-        // Assert
-        var stored = await Users.GetByLoginAsync("admin");
-        Assert.NotNull(stored);
-        Assert.Equal(UserRole.Admin, stored.Role);
-    }
-
-    [Fact]
     public async Task RegisterAsync_TrimsAndLowercasesLogin()
     {
         // Act

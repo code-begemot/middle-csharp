@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.OpenApi;
 using MiddleCsharp.Users.Application;
 using MiddleCsharp.Users.Infrastructure;
 using MiddleCsharp.Users.Presentation.Filters;
@@ -20,7 +21,20 @@ builder.Services
 builder.Services.Configure<MvcOptions>(
     options => options.Filters.Add<ProblemDetailsContentTypeFilter>());
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    // The service exposes only anonymous endpoints, but the token it issues is used by
+    // Events and Bookings. The scheme keeps the Authorize button in every Swagger UI.
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "JWT из POST /auth/login. Введите только токен, без префикса Bearer."
+    });
+});
 builder.Services.AddProblemDetails(options =>
 {
     options.CustomizeProblemDetails = context =>
