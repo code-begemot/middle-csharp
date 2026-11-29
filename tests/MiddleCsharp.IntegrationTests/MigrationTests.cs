@@ -58,6 +58,7 @@ public sealed class MigrationTests
         // Act
         var tables = await QueryTablesAsync(_fixture.EventsConnectionString);
         var columns = await QueryColumnsAsync(_fixture.EventsConnectionString, "events");
+        var reservationColumns = await QueryColumnsAsync(_fixture.EventsConnectionString, "booking_reservations");
         var indexes = await PostgresQuery.StringsAsync(
             _fixture.EventsConnectionString,
             """
@@ -66,13 +67,36 @@ public sealed class MigrationTests
             WHERE schemaname = current_schema()
               AND tablename = 'events'
             """);
+        var foreignKeys = await PostgresQuery.StringsAsync(
+            _fixture.EventsConnectionString,
+            """
+            SELECT constraint_name
+            FROM information_schema.table_constraints
+            WHERE table_schema = current_schema()
+              AND table_name = 'booking_reservations'
+              AND constraint_type = 'FOREIGN KEY'
+            """);
 
         // Assert
-        Assert.Equal(new[] { "__EFMigrationsHistory", "events" }, tables.OrderBy(name => name));
+        Assert.Equal(
+            new[] { "__EFMigrationsHistory", "booking_reservations", "events" },
+            tables.OrderBy(name => name));
         Assert.Equal(
             new[] { "available_seats", "description", "end_at", "id", "start_at", "title", "total_seats" },
             columns.OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Equal(
+            new[] { "booking_id", "event_id", "processed_at", "released_at", "seats", "status" },
+            reservationColumns.OrderBy(name => name, StringComparer.Ordinal));
         Assert.Contains("IX_events_start_at", indexes);
+        Assert.Contains("IX_booking_reservations_event_id", await PostgresQuery.StringsAsync(
+            _fixture.EventsConnectionString,
+            """
+            SELECT indexname
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND tablename = 'booking_reservations'
+            """));
+        Assert.Contains("FK_booking_reservations_events_event_id", foreignKeys);
         Assert.DoesNotContain("bookings", tables);
     }
 

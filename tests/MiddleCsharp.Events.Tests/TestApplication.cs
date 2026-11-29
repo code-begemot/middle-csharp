@@ -25,9 +25,11 @@ internal sealed class TestApplication : IDisposable
         services.AddDbContext<EventsDbContext>(options =>
             options.UseInMemoryDatabase(databaseName));
         services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IBookingReservationRepository, BookingReservationRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IBookingEventHandler, BookingEventHandler>();
+        services.AddSingleton<IBookingRejectedPublisher, FakeBookingRejectedPublisher>();
         services.AddSingleton<ISeatReservationLock, SeatReservationLock>();
         services.AddSingleton(timeProvider ?? TimeProvider.System);
 
@@ -44,6 +46,9 @@ internal sealed class TestApplication : IDisposable
     }
 
     public IServiceProvider Services => _scope.ServiceProvider;
+
+    public FakeBookingRejectedPublisher Publisher =>
+        (FakeBookingRejectedPublisher)Services.GetRequiredService<IBookingRejectedPublisher>();
 
     public T Get<T>() where T : notnull => Services.GetRequiredService<T>();
 

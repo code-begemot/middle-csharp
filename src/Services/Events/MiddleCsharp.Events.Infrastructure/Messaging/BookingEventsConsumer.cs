@@ -13,9 +13,13 @@ namespace MiddleCsharp.Events.Infrastructure.Messaging;
 /// Long-running Kafka subscriber. The Confluent consumer is blocking, so the loop
 /// runs on the background-service thread. Each message gets its own DI scope because
 /// the repositories and the DbContext are scoped, while the hosted service is a singleton.
+/// Offsets are committed only after the handler succeeds; a transient failure seeks back
+/// and retries a bounded number of times instead of losing the message.
 /// </summary>
 internal sealed class BookingEventsConsumer : BackgroundService
 {
+    private const int MaxProcessingAttempts = 5;
+
     private readonly KafkaOptions _options;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BookingEventsConsumer> _logger;
@@ -49,6 +53,9 @@ internal sealed class BookingEventsConsumer : BackgroundService
             _options.ConsumerGroup,
             string.Join(", ", KafkaTopics.BookingConfirmed, KafkaTopics.BookingCancelled));
 
+        var attempts = 0;
+        TopicPartitionOffset? failingOffset = null;
+
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -79,7 +86,52 @@ internal sealed class BookingEventsConsumer : BackgroundService
                     continue;
                 }
 
-                await ProcessAsync(result, stoppingToken);
+                MessageOutcome outcome;
+
+                try
+                {
+                    outcome = await ProcessAsync(result, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                if (outcome == MessageOutcome.Retry)
+                {
+                    if (failingOffset != result.TopicPartitionOffset)
+                    {
+                        failingOffset = result.TopicPartitionOffset;
+                        attempts = 0;
+                    }
+
+                    attempts++;
+
+                    if (attempts < MaxProcessingAttempts)
+                    {
+                        _logger.LogWarning(
+                            "Retrying {Topic} partition {Partition} at {Offset} (attempt {Attempt}/{Attempts})",
+                            result.Topic,
+                            result.Partition.Value,
+                            result.Offset.Value,
+                            attempts,
+                            MaxProcessingAttempts);
+
+                        consumer.Seek(result.TopicPartitionOffset);
+                        await DelayAfterErrorAsync(stoppingToken);
+                        continue;
+                    }
+
+                    _logger.LogError(
+                        "Giving up on {Topic} partition {Partition} at {Offset} after {Attempts} attempts",
+                        result.Topic,
+                        result.Partition.Value,
+                        result.Offset.Value,
+                        MaxProcessingAttempts);
+                }
+
+                failingOffset = null;
+                attempts = 0;
 
                 try
                 {
@@ -103,7 +155,7 @@ internal sealed class BookingEventsConsumer : BackgroundService
         }
     }
 
-    private async Task ProcessAsync(
+    private async Task<MessageOutcome> ProcessAsync(
         ConsumeResult<string, string> result,
         CancellationToken cancellationToken)
     {
@@ -122,7 +174,7 @@ internal sealed class BookingEventsConsumer : BackgroundService
                     ?? throw new JsonException("BookingConfirmed payload is empty.");
 
                 await handler.HandleConfirmedAsync(message, cancellationToken);
-                return;
+                return MessageOutcome.Processed;
             }
 
             if (topic == KafkaTopics.BookingCancelled)
@@ -131,19 +183,22 @@ internal sealed class BookingEventsConsumer : BackgroundService
                     ?? throw new JsonException("BookingCancelled payload is empty.");
 
                 await handler.HandleCancelledAsync(message, cancellationToken);
-                return;
+                return MessageOutcome.Processed;
             }
 
             _logger.LogWarning("Ignoring a message from an unknown topic {Topic}", topic);
+            return MessageOutcome.Skipped;
         }
         catch (JsonException exception)
         {
-            // A malformed message is committed to keep the partition moving.
+            // A malformed message can never succeed; commit it to keep the partition moving.
             _logger.LogError(
                 exception,
                 "Ignoring malformed {Topic} message with key {Key}",
                 topic,
                 key);
+
+            return MessageOutcome.Skipped;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -151,12 +206,15 @@ internal sealed class BookingEventsConsumer : BackgroundService
         }
         catch (Exception exception)
         {
-            // A single bad message must not stop the subscriber.
+            // A transient failure (for example the database is down) must not lose the
+            // message: report it and let the loop seek back and retry.
             _logger.LogError(
                 exception,
                 "Failed to process {Topic} message with key {Key}",
                 topic,
                 key);
+
+            return MessageOutcome.Retry;
         }
     }
 
@@ -169,5 +227,12 @@ internal sealed class BookingEventsConsumer : BackgroundService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
+    }
+
+    private enum MessageOutcome
+    {
+        Processed,
+        Skipped,
+        Retry
     }
 }

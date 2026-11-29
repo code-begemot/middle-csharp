@@ -6,12 +6,13 @@ namespace MiddleCsharp.Events.Tests.Messaging;
 
 public class BookingEventHandlerTests : IDisposable
 {
-    private static readonly DateTime Now = new(2025, 1, 10, 10, 0, 5, DateTimeKind.Utc);
+    private static readonly DateTimeOffset FixedNow = new(2025, 1, 10, 10, 0, 5, TimeSpan.Zero);
 
-    private readonly TestApplication _app = new();
+    private readonly TestApplication _app = new(new FixedTimeProvider(FixedNow));
 
     private IEventService EventService => _app.Get<IEventService>();
     private IBookingEventHandler Handler => _app.Get<IBookingEventHandler>();
+    private FakeBookingRejectedPublisher Publisher => _app.Publisher;
 
     public void Dispose() => _app.Dispose();
 
@@ -22,53 +23,94 @@ public class BookingEventHandlerTests : IDisposable
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
 
         // Act
-        await Handler.HandleConfirmedAsync(new BookingConfirmed(
-            Guid.NewGuid(),
-            created.Id,
-            Guid.NewGuid(),
-            1,
-            Now));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
+
+        // Assert
+        Assert.Equal(2, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+        Assert.Empty(Publisher.Rejected);
+    }
+
+    [Fact]
+    public async Task HandleConfirmed_RepeatedMessages_DecrementOnce()
+    {
+        // Arrange
+        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
+        var bookingId = Guid.NewGuid();
+
+        // Act
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
 
         // Assert
         Assert.Equal(2, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
     }
 
     [Fact]
-    public async Task HandleConfirmed_RepeatedMessages_DecrementEachTime()
+    public async Task HandleConfirmed_DifferentBookings_DecrementEach()
     {
         // Arrange
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
 
         // Act
-        await Handler.HandleConfirmedAsync(Message(created.Id, 1));
-        await Handler.HandleConfirmedAsync(Message(created.Id, 1));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
 
         // Assert
         Assert.Equal(1, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
     }
 
     [Fact]
-    public async Task HandleConfirmed_UnknownEvent_IsSkippedWithoutThrowing()
+    public async Task HandleConfirmed_UnknownEvent_PublishesRejectionOnce()
     {
+        // Arrange
+        var eventId = Guid.NewGuid();
+        var bookingId = Guid.NewGuid();
+
         // Act
-        await Handler.HandleConfirmedAsync(Message(Guid.NewGuid(), 1));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, eventId, seats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, eventId, seats: 1));
 
         // Assert
-        Assert.True(true);
+        var rejection = Assert.Single(Publisher.Rejected);
+        Assert.Equal(bookingId, rejection.BookingId);
+        Assert.Equal(eventId, rejection.EventId);
+        Assert.Contains("not found", rejection.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task HandleConfirmed_NoSeatsLeft_IsSkippedWithoutThrowing()
+    public async Task HandleConfirmed_NoSeatsLeft_PublishesRejectionAndKeepsSeats()
     {
         // Arrange
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 1));
-        await Handler.HandleConfirmedAsync(Message(created.Id, 1));
+        var bookingId = Guid.NewGuid();
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
 
         // Act
-        await Handler.HandleConfirmedAsync(Message(created.Id, 1));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
 
         // Assert
         Assert.Equal(0, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+
+        var rejection = Assert.Single(Publisher.Rejected);
+        Assert.Equal(bookingId, rejection.BookingId);
+    }
+
+    [Fact]
+    public async Task HandleConfirmed_PublishFailure_KeepsSeatsReserved()
+    {
+        // Arrange
+        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
+        Publisher.PublishException = new InvalidOperationException("kafka is down");
+        var bookingId = Guid.NewGuid();
+
+        // Act
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
+
+        // Assert
+        Assert.Equal(0, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+        Assert.Empty(Publisher.Rejected);
     }
 
     [Theory]
@@ -80,10 +122,11 @@ public class BookingEventHandlerTests : IDisposable
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
 
         // Act
-        await Handler.HandleConfirmedAsync(Message(created.Id, seats));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats));
 
         // Assert
         Assert.Equal(3, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+        Assert.Empty(Publisher.Rejected);
     }
 
     [Fact]
@@ -91,54 +134,77 @@ public class BookingEventHandlerTests : IDisposable
     {
         // Arrange
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
-        await Handler.HandleConfirmedAsync(Message(created.Id, 2));
+        var bookingId = Guid.NewGuid();
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 2));
 
         // Act
-        await Handler.HandleCancelledAsync(new BookingCancelled(
-            Guid.NewGuid(),
-            created.Id,
-            Guid.NewGuid(),
-            2,
-            Now));
+        await Handler.HandleCancelledAsync(Cancelled(bookingId, created.Id, seats: 2));
 
         // Assert
         Assert.Equal(3, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
     }
 
     [Fact]
-    public async Task HandleCancelled_DoesNotExceedTotalSeats()
+    public async Task HandleCancelled_RepeatedMessages_ReleaseSeatsOnce()
     {
         // Arrange
-        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 2));
-        await Handler.HandleConfirmedAsync(Message(created.Id, 1));
+        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
+        var bookingId = Guid.NewGuid();
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats: 1));
 
         // Act
-        await Handler.HandleCancelledAsync(new BookingCancelled(
-            Guid.NewGuid(),
-            created.Id,
-            Guid.NewGuid(),
-            10,
-            Now));
+        await Handler.HandleCancelledAsync(Cancelled(bookingId, created.Id, seats: 1));
+        await Handler.HandleCancelledAsync(Cancelled(bookingId, created.Id, seats: 1));
 
         // Assert
-        Assert.Equal(2, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+        Assert.Equal(3, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+    }
+
+    [Fact]
+    public async Task HandleCancelled_WithoutReservation_DoesNotReleaseSeats()
+    {
+        // Arrange
+        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
+
+        // Act
+        await Handler.HandleCancelledAsync(Cancelled(Guid.NewGuid(), created.Id, seats: 1));
+
+        // Assert
+        Assert.Equal(0, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
+    }
+
+    [Fact]
+    public async Task HandleCancelled_AfterRejectedConfirmation_DoesNotReleaseSeats()
+    {
+        // Arrange
+        var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 1));
+        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats: 1));
+
+        var rejectedBookingId = Guid.NewGuid();
+        await Handler.HandleConfirmedAsync(Confirmed(rejectedBookingId, created.Id, seats: 1));
+        Assert.Single(Publisher.Rejected);
+
+        // Act
+        await Handler.HandleCancelledAsync(Cancelled(rejectedBookingId, created.Id, seats: 1));
+
+        // Assert
+        Assert.Equal(0, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
     }
 
     [Fact]
     public async Task HandleCancelled_UnknownEvent_IsSkippedWithoutThrowing()
     {
         // Act
-        await Handler.HandleCancelledAsync(new BookingCancelled(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            1,
-            Now));
+        await Handler.HandleCancelledAsync(Cancelled(Guid.NewGuid(), Guid.NewGuid(), seats: 1));
 
         // Assert
-        Assert.True(true);
+        Assert.Empty(Publisher.Rejected);
     }
 
-    private static BookingConfirmed Message(Guid eventId, int seats) =>
-        new(Guid.NewGuid(), eventId, Guid.NewGuid(), seats, Now);
+    private BookingConfirmed Confirmed(Guid bookingId, Guid eventId, int seats) =>
+        new(bookingId, eventId, Guid.NewGuid(), seats, FixedNow.UtcDateTime);
+
+    private BookingCancelled Cancelled(Guid bookingId, Guid eventId, int seats) =>
+        new(bookingId, eventId, Guid.NewGuid(), seats, FixedNow.UtcDateTime);
 }

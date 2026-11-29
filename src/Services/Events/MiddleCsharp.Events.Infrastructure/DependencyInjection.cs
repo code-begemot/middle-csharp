@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MiddleCsharp.Events.Application.Abstractions.Persistence;
+using MiddleCsharp.Events.Application.Messaging;
 using MiddleCsharp.Events.Application.Options;
 using MiddleCsharp.Events.Infrastructure.Messaging;
 using MiddleCsharp.Events.Infrastructure.Persistence;
@@ -23,6 +24,7 @@ public static class DependencyInjection
             options => options.UseNpgsql(connectionString));
 
         services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IBookingReservationRepository, BookingReservationRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         services
@@ -38,6 +40,8 @@ public static class DependencyInjection
 
         services.AddHostedService<KafkaTopicInitializer>();
         services.AddHostedService<BookingEventsConsumer>();
+
+        services.AddSingleton<IBookingRejectedPublisher, KafkaBookingRejectedPublisher>();
 
         services
             .AddOptions<JwtOptions>()

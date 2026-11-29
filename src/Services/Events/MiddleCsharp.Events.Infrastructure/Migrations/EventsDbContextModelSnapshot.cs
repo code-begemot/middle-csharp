@@ -22,6 +22,41 @@ namespace MiddleCsharp.Events.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("MiddleCsharp.Events.Domain.Entities.BookingReservation", b =>
+                {
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<int>("Seats")
+                        .HasColumnType("integer")
+                        .HasColumnName("seats");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("BookingId");
+
+                    b.HasIndex("EventId");
+
+                    b.ToTable("booking_reservations", (string)null);
+                });
+
             modelBuilder.Entity("MiddleCsharp.Events.Domain.Entities.Event", b =>
                 {
                     b.Property<Guid>("Id")
@@ -60,6 +95,15 @@ namespace MiddleCsharp.Events.Infrastructure.Migrations
                     b.HasIndex("StartAt");
 
                     b.ToTable("events", (string)null);
+                });
+
+            modelBuilder.Entity("MiddleCsharp.Events.Domain.Entities.BookingReservation", b =>
+                {
+                    b.HasOne("MiddleCsharp.Events.Domain.Entities.Event", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
