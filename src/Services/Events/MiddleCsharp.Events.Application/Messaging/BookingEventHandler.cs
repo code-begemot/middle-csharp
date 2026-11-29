@@ -19,11 +19,16 @@ public interface IBookingEventHandler
 /// Applies booking messages to the event aggregate. Every booking is recorded in
 /// <see cref="BookingReservation"/>, which makes the handler idempotent: a message that
 /// was already handled is ignored, and a cancellation releases seats only when they were
-/// actually reserved. When a booking cannot be applied, Bookings is told via
-/// <see cref="BookingRejected"/> instead of silently keeping a confirmed booking.
+/// actually reserved. A cancellation that arrives before its confirmation leaves a
+/// tombstone, so the late confirmation cannot take a seat. When a booking cannot be
+/// applied, Bookings is told via <see cref="BookingRejected"/> instead of silently
+/// keeping a confirmed booking.
 /// </summary>
 internal sealed class BookingEventHandler : IBookingEventHandler
 {
+    private const string RejectionRepublishedReason =
+        "The booking was rejected earlier; the rejection is being republished.";
+
     private readonly IEventRepository _events;
     private readonly IBookingReservationRepository _reservations;
     private readonly IUnitOfWork _unitOfWork;
@@ -63,18 +68,16 @@ internal sealed class BookingEventHandler : IBookingEventHandler
             return;
         }
 
-        var alreadyApplied = false;
+        BookingReservation? existing = null;
         var result = new ApplyResult(Applied: false, Rejection: null);
 
         await _seatReservationLock.WaitAsync(cancellationToken);
 
         try
         {
-            if (await _reservations.GetByIdForUpdateAsync(message.BookingId, cancellationToken) is not null)
-            {
-                alreadyApplied = true;
-            }
-            else
+            existing = await _reservations.GetByIdForUpdateAsync(message.BookingId, cancellationToken);
+
+            if (existing is null)
             {
                 result = await ApplyConfirmedAsync(message, cancellationToken);
             }
@@ -84,10 +87,47 @@ internal sealed class BookingEventHandler : IBookingEventHandler
             _seatReservationLock.Release();
         }
 
-        if (alreadyApplied || (!result.Applied && result.Rejection is null))
+        if (existing is not null)
         {
+            // A redelivery whose rejection could not be published the first time gets
+            // another chance to compensate instead of leaving Bookings confirmed forever.
+            if (existing.Status == BookingReservationStatus.Rejected)
+            {
+                _logger.LogWarning(
+                    "BookingConfirmed {BookingId} was rejected earlier; republishing BookingRejected",
+                    message.BookingId);
+
+                await PublishRejectedAsync(
+                    new BookingRejected(
+                        existing.BookingId,
+                        existing.EventId,
+                        RejectionRepublishedReason,
+                        existing.ProcessedAt),
+                    cancellationToken);
+
+                return;
+            }
+
+            if (existing.Status == BookingReservationStatus.Cancelled)
+            {
+                _logger.LogInformation(
+                    "BookingConfirmed {BookingId} arrived after BookingCancelled; no seat is reserved",
+                    message.BookingId);
+
+                return;
+            }
+
             _logger.LogInformation(
                 "BookingConfirmed {BookingId} was already applied; ignoring duplicate",
+                message.BookingId);
+
+            return;
+        }
+
+        if (!result.Applied && result.Rejection is null)
+        {
+            _logger.LogInformation(
+                "BookingConfirmed {BookingId} was stored by another instance first; ignoring duplicate",
                 message.BookingId);
             return;
         }
@@ -124,9 +164,28 @@ internal sealed class BookingEventHandler : IBookingEventHandler
 
             if (reservation is null)
             {
-                _logger.LogWarning(
-                    "Ignoring BookingCancelled {BookingId}: no seats were reserved for this booking",
+                // Kafka orders messages per topic, not across topics: this cancellation
+                // may be delivered before its BookingConfirmed. The tombstone makes the
+                // late confirmation a no-op instead of reserving a seat forever.
+                var cancelledAt = _timeProvider.GetUtcNow().UtcDateTime;
+
+                await _reservations.AddAsync(
+                    BookingReservation.CreateCancelled(
+                        message.BookingId,
+                        message.EventId,
+                        message.Seats,
+                        cancelledAt),
+                    cancellationToken);
+
+                if (!await TrySaveAsync(cancellationToken))
+                {
+                    return;
+                }
+
+                _logger.LogInformation(
+                    "BookingCancelled {BookingId} arrived before BookingConfirmed: cancellation recorded",
                     message.BookingId);
+
                 return;
             }
 
@@ -245,12 +304,14 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         }
         catch (Exception exception)
         {
-            // The reservation is already stored as rejected; a publish failure only means
-            // Bookings keeps the booking confirmed until someone investigates the log.
+            // The reservation is already stored as rejected. Rethrowing lets the consumer
+            // seek back and retry; the retry finds the stored rejection and republishes it.
             _logger.LogError(
                 exception,
                 "Booking {BookingId} was rejected locally but BookingRejected was not published",
                 rejection.BookingId);
+
+            throw;
         }
     }
 

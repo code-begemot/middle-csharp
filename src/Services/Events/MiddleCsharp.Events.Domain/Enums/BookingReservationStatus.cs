@@ -8,5 +8,11 @@ public enum BookingReservationStatus
 {
     Reserved,
     Rejected,
-    Released
+    Released,
+
+    /// <summary>
+    /// Tombstone for a cancellation that arrived before its BookingConfirmed. Late
+    /// confirmations are ignored instead of reserving a seat nobody will release.
+    /// </summary>
+    Cancelled
 }

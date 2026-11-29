@@ -34,6 +34,18 @@ public sealed class BookingReservation
         DateTime processedAt) =>
         Create(bookingId, eventId, seats, BookingReservationStatus.Rejected, processedAt);
 
+    /// <summary>
+    /// Records a cancellation that arrived before the matching BookingConfirmed.
+    /// Kafka does not order messages across topics, so the confirmation may still be
+    /// delivered later; the existing row makes the handler ignore it.
+    /// </summary>
+    public static BookingReservation CreateCancelled(
+        Guid bookingId,
+        Guid eventId,
+        int seats,
+        DateTime processedAt) =>
+        Create(bookingId, eventId, seats, BookingReservationStatus.Cancelled, processedAt);
+
     public void Release(DateTime releasedAt)
     {
         if (Status != BookingReservationStatus.Reserved)
