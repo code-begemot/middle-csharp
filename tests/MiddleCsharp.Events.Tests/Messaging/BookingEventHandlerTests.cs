@@ -135,17 +135,22 @@ public class BookingEventHandlerTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task HandleConfirmed_InvalidSeatCount_IsSkipped(int seats)
+    public async Task HandleConfirmed_InvalidSeatCount_IsRejected(int seats)
     {
         // Arrange
         var created = await EventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 3));
+        var bookingId = Guid.NewGuid();
 
         // Act
-        await Handler.HandleConfirmedAsync(Confirmed(Guid.NewGuid(), created.Id, seats));
+        await Handler.HandleConfirmedAsync(Confirmed(bookingId, created.Id, seats));
 
-        // Assert
+        // Assert: no seats are reserved, but Bookings is compensated instead of being
+        // left with a confirmation that nobody applied.
         Assert.Equal(3, (await EventService.GetByIdAsync(created.Id)).AvailableSeats);
-        Assert.Empty(Publisher.Rejected);
+
+        var rejection = Assert.Single(Publisher.Rejected);
+        Assert.Equal(bookingId, rejection.BookingId);
+        Assert.Contains("invalid", rejection.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

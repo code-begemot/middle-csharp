@@ -59,15 +59,6 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         BookingConfirmed message,
         CancellationToken cancellationToken = default)
     {
-        if (message.Seats <= 0)
-        {
-            _logger.LogWarning(
-                "Ignoring BookingConfirmed {BookingId}: seat count {Seats} is invalid",
-                message.BookingId,
-                message.Seats);
-            return;
-        }
-
         BookingReservation? existing = null;
         var result = new ApplyResult(Applied: false, Rejection: null);
 
@@ -238,11 +229,13 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         var processedAt = _timeProvider.GetUtcNow().UtcDateTime;
         var evt = await _events.GetByIdForUpdateAsync(message.EventId, cancellationToken);
 
-        var rejectionReason = evt is null
-            ? "Event was not found."
-            : evt.AvailableSeats < message.Seats
-                ? "No available seats for this event."
-                : null;
+        var rejectionReason = message.Seats <= 0
+            ? "Seat count is invalid."
+            : evt is null
+                ? "Event was not found."
+                : evt.AvailableSeats < message.Seats
+                    ? "No available seats for this event."
+                    : null;
 
         if (rejectionReason is not null)
         {

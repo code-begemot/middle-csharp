@@ -27,6 +27,11 @@ public sealed class BookingReservation
         DateTime processedAt) =>
         Create(bookingId, eventId, seats, BookingReservationStatus.Reserved, processedAt);
 
+    /// <summary>
+    /// Records a booking that could not be applied. The seat count is informational and
+    /// may be non-positive when the producer sent an invalid value. The row makes a
+    /// redelivery apply nothing and republish the rejection safely.
+    /// </summary>
     public static BookingReservation CreateRejected(
         Guid bookingId,
         Guid eventId,
@@ -80,7 +85,7 @@ public sealed class BookingReservation
             throw new ArgumentException("EventId is required.", nameof(eventId));
         }
 
-        if (seats <= 0)
+        if (seats <= 0 && status != BookingReservationStatus.Rejected)
         {
             throw new ArgumentOutOfRangeException(nameof(seats), seats, "Seats must be greater than zero.");
         }
