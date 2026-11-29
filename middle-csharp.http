@@ -36,6 +36,39 @@ Content-Type: application/json
   "password": "{{adminPassword}}"
 }
 
+### Регистрация с role=Admin в теле: роль игнорируется, создаётся User
+# @name wannabeAdminRegister
+POST {{users}}/auth/register
+Content-Type: application/json
+
+{
+  "login": "wannabe-admin",
+  "password": "{{userPassword}}",
+  "role": "Admin"
+}
+
+### Логин пользователя, который пытался выдать себе Admin
+# @name wannabeAdminLogin
+POST {{users}}/auth/login
+Content-Type: application/json
+
+{
+  "login": "wannabe-admin",
+  "password": "{{userPassword}}"
+}
+
+### Этот токен не даёт создать событие: 403 Forbidden
+POST {{events}}/events
+Content-Type: application/json
+Authorization: Bearer {{wannabeAdminLogin.response.body.$.accessToken}}
+
+{
+  "title": "Escalation attempt",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
+  "totalSeats": 3
+}
+
 ### Создание события: 201 Created
 # @name createEvent
 POST {{events}}/events

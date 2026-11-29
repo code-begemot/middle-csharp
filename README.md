@@ -7,8 +7,8 @@
 | Компонент | Назначение | Порт на хосте | База |
 |---|---|---|---|
 | `users-service` | регистрация, логин, пароли, выдача JWT, сидинг администратора | `5101` | `users-db`, БД `usersdb`, порт `5433` |
-| `events-service` | CRUD событий, учёт мест, подписка на Kafka | `5102` | `events-db`, БД `eventsdb`, порт `5434` |
-| `bookings-service` | создание и отмена броней, фоновая обработка, публикация в Kafka | `5103` | `bookings-db`, БД `bookingsdb`, порт `5435` |
+| `events-service` | CRUD событий, учёт мест, подписка на `booking-confirmed`/`booking-cancelled`, публикация `booking-rejected` | `5102` | `events-db`, БД `eventsdb`, порт `5434` |
+| `bookings-service` | создание и отмена броней, фоновая обработка, публикация в Kafka, подписка на `booking-rejected` | `5103` | `bookings-db`, БД `bookingsdb`, порт `5435` |
 | `zookeeper` | координация Kafka | `2181` | — |
 | `kafka` | брокер сообщений | `9092` | — |
 
@@ -23,7 +23,7 @@ Swagger:
 ```text
 src/
   Shared/
-    MiddleCsharp.Contracts/              # BookingConfirmed, BookingCancelled, имена топиков
+    MiddleCsharp.Contracts/              # BookingConfirmed, BookingCancelled, BookingRejected, имена топиков
   Services/
     Users/
       MiddleCsharp.Users.Domain/
@@ -61,11 +61,16 @@ tests/
 
 - `usersdb.users` — только пользователи;
 - `eventsdb.events` — только события и количество мест;
+- `eventsdb.booking_reservations` — идемпотентная проекция броней, применённых к событиям;
 - `bookingsdb.bookings` — только брони.
 
-Навигационных свойств между сущностями разных сервисов нет. В `bookings` хранятся `event_id` и `user_id` как обычные GUID, внешних ключей на чужие базы нет. У каждого сервиса своя миграция EF Core `InitialCreate`, которая применяется при старте.
+Навигационных свойств между сущностями разных сервисов нет. В `bookings` хранятся `event_id` и `user_id` как обычные GUID, внешних ключей на чужие базы нет. У каждого сервиса свои миграции EF Core, которые применяются при старте: `InitialCreate` в Users и Bookings, `InitialCreate` + `AddBookingReservations` в Events.
 
 ## Поток сообщений
+
+Топики: `booking-confirmed`, `booking-cancelled`, `booking-rejected`. Все три создаёт
+сервис Events при старте; ключ сообщения — `EventId`, поэтому сообщения одного события
+попадают в один partition и обрабатываются по порядку.
 
 ### BookingConfirmed
 
@@ -73,10 +78,10 @@ tests/
 2. Бронь сохраняется в `bookingsdb` со статусом `Pending`.
 3. `BookingProcessingService` периодически находит `Pending`-брони, выдерживает задержку и вызывает `BookingProcessor`.
 4. `BookingProcessor` под process-wide lock переводит бронь в `Confirmed` и делает `SaveChangesAsync`.
-5. **После успешного сохранения** Bookings публикует `BookingConfirmed` в топик `booking-confirmed`. Ключ сообщения — `EventId`, поэтому все брони одного события попадают в один partition и обрабатываются по порядку.
-6. Events при старте создаёт топики `booking-confirmed` и `booking-cancelled`, если их ещё нет. Создание вынесено в отдельный `IHostedService` и не валит приложение при ошибке.
-7. `BookingEventsConsumer` в Events читает сообщения группой `events-service`, создаёт DI-scope и вызывает application-handler.
-8. Handler находит событие и уменьшает `AvailableSeats`. Если событие не найдено или мест нет, сообщение пропускается с warning в лог; offset коммитится, чтобы «плохое» сообщение не блокировало partition.
+5. **После успешного сохранения** Bookings публикует `BookingConfirmed` в топик `booking-confirmed`. Публикация выполняется уже вне критической секции, чтобы медленный брокер не блокировал остальные переходы броней.
+6. `BookingEventsConsumer` в Events читает сообщения группой `events-service`, создаёт DI-scope и вызывает application-handler.
+7. Handler находит событие и уменьшает `AvailableSeats`. Результат фиксируется в таблице `booking_reservations` (`booking_id` — первичный ключ), поэтому повторная доставка того же сообщения не списывает место второй раз.
+8. Если событие не найдено или мест не хватает, создаётся запись `Rejected` и публикуется `BookingRejected`; бронь в Bookings перестаёт быть подтверждённой.
 
 Контракт `BookingConfirmed`:
 
@@ -90,20 +95,30 @@ tests/
 }
 ```
 
+### BookingRejected
+
+1. Events публикует `BookingRejected`, когда `BookingConfirmed` не удалось применить: события нет или не хватает мест.
+2. Bookings читает этот топик группой `bookings-service`, создаёт DI-scope и переводит бронь из `Pending` или `Confirmed` в `Rejected`.
+3. Повторная доставка безопасна: бронь в другом статусе (`Rejected`, `Cancelled`) пропускается.
+4. Если публикация отказа не удалась после записи `Rejected`, бронь остаётся `Confirmed`; это логируется. Гарантированной доставки без outbox в спринте нет.
+
+Контракт `BookingRejected` содержит `bookingId`, `eventId`, `reason`, `rejectedAt`.
+
 ### BookingCancelled
 
 1. При отмене подтверждённой брони Bookings сохраняет `Cancelled` в свою БД.
 2. После сохранения публикуется `BookingCancelled` с тем же ключом `EventId`.
-3. Events возвращает места через `ReleaseSeats`, не превышая `TotalSeats`.
-4. Отмена ещё не подтверждённой брони (`Pending`) сообщение не публикует: место в Events ещё не уменьшалось.
+3. Events возвращает места только если в `booking_reservations` есть запись `Reserved`: `ReleaseSeats` вызывается с сохранённым количеством мест, запись переходит в `Released`.
+4. Повторная отмена не возвращает место второй раз. Отмена брони, по которой место не резервировалось (отказ или потерянное `BookingConfirmed`), ничего не меняет. Отмена ещё не подтверждённой брони (`Pending`) сообщение не публикует.
 
 Контракт `BookingCancelled` содержит `bookingId`, `eventId`, `userId`, `seats`, `cancelledAt`.
 
 ### Гарантии и ограничения
 
 - Публикация выполняется после коммита в БД, без outbox. Если публикация упала после сохранения, статус брони уже изменён, а сообщение может быть потеряно; это осознанный компромисс в рамках задания.
-- Consumer работает в режиме at-least-once и коммитит offset вручную после обработки. Отдельной таблицы идемпотентности нет: при повторной доставке возможен повторный пересчёт места.
-- Bookings не знает о событиях, поэтому бронь на несуществующее событие принимается, а Events логирует пропуск. Это следствие eventual consistency и запрета на синхронные вызовы.
+- Consumer работает в режиме at-least-once и коммитит offset вручную только после успешной обработки. Обработка идемпотентна: повторная доставка `BookingConfirmed` не списывает место второй раз, повторная `BookingCancelled` не возвращает его второй раз.
+- Транзиентная ошибка обработчика (например, недоступна БД) не теряет сообщение: offset не коммитится, consumer делает `Seek` на тот же offset и повторяет обработку до 5 раз, после чего коммитит с ошибкой в лог. Битое JSON-сообщение пропускается сразу, чтобы не блокировать partition.
+- Bookings не знает о событиях, поэтому бронь на несуществующее событие или на событие без мест сначала принимается. Дальше Events публикует `BookingRejected`, и бронь переходит в `Rejected` — подтверждённая бронь без места не остаётся.
 
 ## JWT и роли
 
@@ -221,7 +236,7 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 | POST | `/auth/register` | анонимно | `204 No Content` | `400`, `500` |
 | POST | `/auth/login` | анонимно | `200 OK` + `accessToken` | `400`, `500` |
 
-`role` в регистрации необязателен; без него создаётся `User`. Явная роль `Admin` в теле запроса сохранена как учебное упрощение, в реальном проекте администратора должен создавать только сидинг или отдельный защищённый сценарий.
+`role` в регистрации не принимается: тело может содержать любые лишние поля, но новая учётная запись всегда получает роль `User`. Администратор создаётся только сидингом `AdminSeed` — иначе любой мог бы выдать себе права на управление событиями.
 
 ### Events
 
@@ -258,7 +273,7 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 | `Jwt:LifetimeMinutes` | время жизни токена (Users) |
 | `AdminSeed:Login`, `AdminSeed:Password` | сидинг администратора (Users) |
 | `Kafka:BootstrapServers` | адрес брокера |
-| `Kafka:ConsumerGroup` | группа потребителя Events, по умолчанию `events-service` |
+| `Kafka:ConsumerGroup` | группа потребителя: `events-service` для Events, `bookings-service` для Bookings |
 | `Booking:MaxActiveBookingsPerUser` | лимит активных броней пользователя |
 | `BookingProcessing:PollingInterval`, `BookingProcessing:ProcessingDelay` | параметры фоновой обработки |
 
@@ -277,6 +292,14 @@ dotnet run --project src/Services/Bookings/MiddleCsharp.Bookings.Presentation
 ```
 
 Локальные порты: `5101`, `5102`, `5103`. Kafka доступна на `localhost:9092`.
+
+Для локального запуска администратора задайте пароль сидинга (не короче 12 символов),
+иначе Users стартует без администратора и создать событие будет некому:
+
+```bash
+AdminSeed__Password='AdminSecret!2026' \
+  dotnet run --project src/Services/Users/MiddleCsharp.Users.Presentation
+```
 
 ## Миграции
 
@@ -312,10 +335,10 @@ dotnet test
 ```
 
 - `MiddleCsharp.Contracts.Tests` — константы топиков и JSON round-trip контрактов;
-- `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth`;
-- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, handler `BookingConfirmed`/`BookingCancelled`, HTTP-авторизация;
-- `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor` и публикация, HTTP-края;
-- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории, миграции и проверка схемы через `information_schema`.
+- `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth` (включая игнорирование `role` из регистрации), middleware ошибок;
+- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected`, HTTP-авторизация, middleware ошибок;
+- `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor` и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок;
+- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории, `booking_reservations`, миграции и проверка схемы через `information_schema`.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
@@ -329,10 +352,12 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 
 - **Три сервиса, три БД, никаких общих таблиц.** Связь между сервисами — только `UserId`/`EventId` и сообщения Kafka.
 - **Общий контракт в `MiddleCsharp.Contracts`.** Издатель и подписчик используют один тип и одну константу топика.
-- **Kafka-издатель — singleton.** `KafkaBookingEventPublisher` создаёт `IProducer` один раз, задаёт ключ `EventId` и освобождает продюсера при остановке.
-- **Kafka-подписчик — `BackgroundService`.** Блокирующий `Consume` вынесен в фоновый цикл, на каждое сообщение создаётся DI-scope, чтобы использовать scoped `DbContext` и репозитории.
-- **Топики создаёт Events.** Отдельный `IHostedService` через `AdminClient` создаёт `booking-confirmed` и `booking-cancelled`; ошибка создания логируется и не останавливает сервис.
-- **Публикация после сохранения.** Сначала `SaveChangesAsync`, затем Kafka; outbox и идемпотентность consumer'а оставлены вне рамок.
+- **Kafka-издатель — singleton.** `KafkaBookingEventPublisher` и `KafkaBookingRejectedPublisher` создают `IProducer` один раз, задают ключ `EventId` и освобождают продюсера при остановке.
+- **Kafka-подписчик — `BackgroundService`.** Блокирующий `Consume` вынесен в фоновый цикл, на каждое сообщение создаётся DI-scope, чтобы использовать scoped `DbContext` и репозитории. Offset коммитится только после успешной обработки, транзиентные ошибки повторяются с `Seek` до 5 раз.
+- **Топики создаёт Events.** Отдельный `IHostedService` через `AdminClient` создаёт `booking-confirmed`, `booking-cancelled` и `booking-rejected`; ошибка создания логируется и не останавливает сервис.
+- **Публикация после сохранения и вне блокировки.** Сначала `SaveChangesAsync`, затем Kafka; публикация вынесена из-под process-wide lock, чтобы брокер не блокировал остальные переходы. Outbox по-прежнему вне рамок.
+- **Идемпотентность через `booking_reservations`.** Books по `BookingId` хранит результат применения брони (`Reserved`/`Rejected`/`Released`). Повторное `BookingConfirmed` не списывает место, повторное `BookingCancelled` не возвращает его, отмена нерезервированной брони ничего не меняет.
+- **Компенсация отказа через `BookingRejected`.** Когда Events не может применить бронь, он публикует отказ, а Bookings переводит бронь в `Rejected`; подтверждённая бронь без места не остаётся.
 - **Общий JWT.** Секрет, издатель и аудитория одинаковые; Users подписывает, Events и Bookings проверяют.
 - **Свои HTTP-слои у каждого сервиса.** Middleware ошибок, Problem Details, Swagger и JWT-настройка продублированы осознанно, чтобы сервисы не делили общий код кроме контрактов.
 - **Тесты без Kafka Testcontainers.** Контракты и handler проверяются юнит-тестами, сквозной сценарий — вручную в compose.
@@ -340,8 +365,8 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 ## Осознанно вне рамок
 
 - outbox и гарантированная доставка при падении после коммита;
-- таблица идемпотентности consumer'а;
-- локальная проекция событий в Bookings и проверки существования/старта/мест при создании брони;
+- локальная проекция событий в Bookings и проверки существования/старта/мест при создании брони (вместо этого — компенсация `BookingRejected`);
+- выдача роли `Admin` через API: администратор создаётся только сидингом;
 - несколько экземпляров сервисов и распределённые блокировки;
 - изменение ёмкости через `PUT`;
 - `DateTimeOffset`, аутентификация через внешний identity provider;
