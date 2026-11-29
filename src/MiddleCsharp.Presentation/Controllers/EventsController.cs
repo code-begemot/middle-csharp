@@ -1,6 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiddleCsharp.Application.DTOs;
 using MiddleCsharp.Application.Services;
+using MiddleCsharp.Domain.Enums;
+using MiddleCsharp.Presentation.Authentication;
 using MiddleCsharp.Presentation.DTOs;
 
 namespace MiddleCsharp.Presentation.Controllers;
@@ -66,6 +69,7 @@ public class EventsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [ProducesResponseType(
         typeof(EventResponse),
         StatusCodes.Status201Created,
@@ -73,6 +77,14 @@ public class EventsController : ControllerBase
     [ProducesResponseType(
         typeof(ValidationProblemDetails),
         StatusCodes.Status400BadRequest,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status401Unauthorized,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status403Forbidden,
         "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
@@ -95,10 +107,19 @@ public class EventsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(
         typeof(ValidationProblemDetails),
         StatusCodes.Status400BadRequest,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status401Unauthorized,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status403Forbidden,
         "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
@@ -126,10 +147,19 @@ public class EventsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/book")]
+    [Authorize]
     [ProducesResponseType(
         typeof(BookingInfo),
         StatusCodes.Status202Accepted,
         "application/json")]
+    [ProducesResponseType(
+        typeof(ValidationProblemDetails),
+        StatusCodes.Status400BadRequest,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status401Unauthorized,
+        "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status404NotFound,
@@ -146,7 +176,10 @@ public class EventsController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var booking = await _bookingService.CreateBookingAsync(id, cancellationToken);
+        var booking = await _bookingService.CreateBookingAsync(
+            id,
+            User.GetUserId(),
+            cancellationToken);
 
         return AcceptedAtAction(
             nameof(BookingsController.GetById),
@@ -156,7 +189,16 @@ public class EventsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Roles = nameof(UserRole.Admin))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status401Unauthorized,
+        "application/problem+json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status403Forbidden,
+        "application/problem+json")]
     [ProducesResponseType(
         typeof(ProblemDetails),
         StatusCodes.Status404NotFound,

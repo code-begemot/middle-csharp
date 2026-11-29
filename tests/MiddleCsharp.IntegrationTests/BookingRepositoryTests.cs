@@ -20,14 +20,16 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     {
         // Arrange
         var createdEvent = await AddEventAsync();
+        var user = await AddUserAsync();
 
         // Act
-        var booking = await AddPendingBookingAsync(createdEvent.Id);
+        var booking = await AddPendingBookingAsync(createdEvent.Id, user.Id);
 
         // Assert
         var stored = await Bookings.GetByIdAsync(booking.Id);
         Assert.NotNull(stored);
         Assert.Equal(createdEvent.Id, stored.EventId);
+        Assert.Equal(user.Id, stored.UserId);
         Assert.Equal(BookingStatus.Pending, stored.Status);
         Assert.Equal(CreatedAt, stored.CreatedAt);
         Assert.Null(stored.ProcessedAt);
@@ -82,7 +84,7 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     }
 
     [Fact]
-    public async Task GetForProcessingAsync_IncludesEvent_WhenEventIsNotTracked()
+    public async Task GetByIdWithEventForUpdateAsync_IncludesEvent_WhenEventIsNotTracked()
     {
         // Arrange
         var createdEvent = await AddEventAsync();
@@ -90,7 +92,7 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
         Context.ChangeTracker.Clear();
 
         // Act
-        var stored = await Bookings.GetForProcessingAsync(booking.Id);
+        var stored = await Bookings.GetByIdWithEventForUpdateAsync(booking.Id);
 
         // Assert
         Assert.NotNull(stored);
@@ -136,16 +138,53 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     }
 
     [Fact]
+    public async Task CountActiveByUserAsync_CountsOnlyPendingAndConfirmed()
+    {
+        // Arrange
+        var createdEvent = await AddEventAsync(totalSeats: 10);
+        var user = await AddUserAsync();
+        var otherUser = await AddUserAsync();
+
+        await AddPendingBookingAsync(createdEvent.Id, user.Id);
+
+        var confirmed = await AddPendingBookingAsync(createdEvent.Id, user.Id);
+        var trackedConfirmed = await Bookings.GetByIdForUpdateAsync(confirmed.Id);
+        Assert.NotNull(trackedConfirmed);
+        trackedConfirmed.Confirm(CreatedAt.AddMinutes(1));
+
+        var cancelled = await AddPendingBookingAsync(createdEvent.Id, user.Id);
+        var trackedCancelled = await Bookings.GetByIdForUpdateAsync(cancelled.Id);
+        Assert.NotNull(trackedCancelled);
+        trackedCancelled.Cancel(CreatedAt.AddMinutes(2));
+
+        var rejected = await AddPendingBookingAsync(createdEvent.Id, user.Id);
+        var trackedRejected = await Bookings.GetByIdForUpdateAsync(rejected.Id);
+        Assert.NotNull(trackedRejected);
+        trackedRejected.Reject(CreatedAt.AddMinutes(3));
+
+        await AddPendingBookingAsync(createdEvent.Id, otherUser.Id);
+        await UnitOfWork.SaveChangesAsync();
+
+        // Act
+        var active = await Bookings.CountActiveByUserAsync(user.Id);
+
+        // Assert
+        Assert.Equal(2, active);
+        Assert.Equal(1, await Bookings.CountActiveByUserAsync(otherUser.Id));
+    }
+
+    [Fact]
     public async Task AddAsync_ReservedSeatsAndBooking_AreSavedTogether()
     {
         // Arrange
         var createdEvent = await AddEventAsync(totalSeats: 1);
+        var user = await AddUserAsync();
         var storedEvent = await Events.GetByIdForUpdateAsync(createdEvent.Id);
         Assert.NotNull(storedEvent);
         Assert.True(storedEvent.TryReserveSeats());
 
         // Act
-        var booking = Booking.CreatePending(storedEvent.Id, CreatedAt);
+        var booking = Booking.CreatePending(storedEvent.Id, user.Id, CreatedAt);
         await Bookings.AddAsync(booking);
         await UnitOfWork.SaveChangesAsync();
 
@@ -162,7 +201,22 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     public async Task AddAsync_UnknownEvent_ThrowsForeignKeyViolation()
     {
         // Arrange
-        var booking = Booking.CreatePending(Guid.NewGuid(), CreatedAt);
+        var user = await AddUserAsync();
+        var booking = Booking.CreatePending(Guid.NewGuid(), user.Id, CreatedAt);
+
+        // Act
+        await Bookings.AddAsync(booking);
+
+        // Assert
+        await Assert.ThrowsAsync<DbUpdateException>(() => UnitOfWork.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task AddAsync_UnknownUser_ThrowsForeignKeyViolation()
+    {
+        // Arrange
+        var createdEvent = await AddEventAsync();
+        var booking = Booking.CreatePending(createdEvent.Id, Guid.NewGuid(), CreatedAt);
 
         // Act
         await Bookings.AddAsync(booking);
@@ -195,15 +249,40 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
     }
 
     [Fact]
+    public async Task CancelAndSave_PersistsCancelledStatusAndCancelledAt()
+    {
+        // Arrange
+        var createdEvent = await AddEventAsync();
+        var booking = await AddPendingBookingAsync(createdEvent.Id);
+        var cancelledAt = new DateTime(2025, 1, 10, 10, 0, 7, DateTimeKind.Utc);
+
+        // Act
+        var stored = await Bookings.GetByIdWithEventForUpdateAsync(booking.Id);
+        Assert.NotNull(stored);
+        stored.Cancel(cancelledAt);
+        await UnitOfWork.SaveChangesAsync();
+
+        // Assert
+        await using var context = CreateContext();
+        var cancelled = await context.Bookings
+            .AsNoTracking()
+            .SingleAsync(found => found.Id == booking.Id);
+        Assert.Equal(BookingStatus.Cancelled, cancelled.Status);
+        Assert.Equal(cancelledAt, cancelled.CancelledAt);
+        Assert.Null(cancelled.ProcessedAt);
+    }
+
+    [Fact]
     public async Task RejectAndReleaseSeat_PersistsStatusAndSeat()
     {
         // Arrange
         var createdEvent = await AddEventAsync(totalSeats: 2);
+        var user = await AddUserAsync();
         var storedEvent = await Events.GetByIdForUpdateAsync(createdEvent.Id);
         Assert.NotNull(storedEvent);
         Assert.True(storedEvent.TryReserveSeats());
 
-        var booking = Booking.CreatePending(storedEvent.Id, CreatedAt);
+        var booking = Booking.CreatePending(storedEvent.Id, user.Id, CreatedAt);
         await Bookings.AddAsync(booking);
         await UnitOfWork.SaveChangesAsync();
 
@@ -211,7 +290,7 @@ public sealed class BookingRepositoryTests : RepositoryTestBase
         Context.ChangeTracker.Clear();
 
         // Act
-        var storedBooking = await Bookings.GetForProcessingAsync(booking.Id);
+        var storedBooking = await Bookings.GetByIdWithEventForUpdateAsync(booking.Id);
         Assert.NotNull(storedBooking);
         Assert.NotNull(storedBooking.Event);
         storedBooking.Reject(processedAt);

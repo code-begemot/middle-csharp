@@ -25,12 +25,23 @@ internal sealed class BookingRepository : IBookingRepository
         await _context.Bookings
             .SingleOrDefaultAsync(stored => stored.Id == id, cancellationToken);
 
-    public async Task<Booking?> GetForProcessingAsync(
+    public async Task<Booking?> GetByIdWithEventForUpdateAsync(
         Guid id,
         CancellationToken cancellationToken = default) =>
         await _context.Bookings
             .Include(booking => booking.Event)
             .SingleOrDefaultAsync(stored => stored.Id == id, cancellationToken);
+
+    public async Task<int> CountActiveByUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default) =>
+        await _context.Bookings
+            .AsNoTracking()
+            .CountAsync(
+                booking => booking.UserId == userId &&
+                           (booking.Status == BookingStatus.Pending ||
+                            booking.Status == BookingStatus.Confirmed),
+                cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> GetPendingIdsAsync(
         CancellationToken cancellationToken = default) =>

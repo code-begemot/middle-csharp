@@ -15,6 +15,7 @@ public class BookingProcessorTests : IDisposable
     private static readonly DateTimeOffset Now =
         new(2025, 1, 10, 10, 0, 5, TimeSpan.Zero);
 
+    private readonly Guid _userId = Guid.NewGuid();
     private readonly TestApplication _app;
 
     public BookingProcessorTests()
@@ -83,7 +84,7 @@ public class BookingProcessorTests : IDisposable
     {
         // Arrange
         var eventId = await CreateEventAsync(totalSeats: 2);
-        var booking = await BookingService.CreateBookingAsync(eventId);
+        var booking = await BookingService.CreateBookingAsync(eventId, _userId);
 
         // Act
         await Processor.ProcessAsync(booking.Id, CancellationToken.None);
@@ -110,7 +111,7 @@ public class BookingProcessorTests : IDisposable
             var eventService = scope.ServiceProvider.GetRequiredService<IEventService>();
             var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
             eventId = (await eventService.CreateAsync(TestData.NewCreateCommand(totalSeats: 2))).Id;
-            bookingId = (await bookingService.CreateBookingAsync(eventId)).Id;
+            bookingId = (await bookingService.CreateBookingAsync(eventId, _userId)).Id;
         }
 
         using var processorScope = app.CreateScope();
@@ -152,7 +153,7 @@ public class BookingProcessorTests : IDisposable
     {
         using var scope = _app.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var booking = Booking.CreatePending(eventId, CreatedAt);
+        var booking = Booking.CreatePending(eventId, _userId, CreatedAt);
         context.Bookings.Add(booking);
         await context.SaveChangesAsync();
 
