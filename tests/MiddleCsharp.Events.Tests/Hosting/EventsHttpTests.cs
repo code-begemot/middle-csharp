@@ -20,8 +20,10 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task GetEvents_Anonymous_ReturnsOk()
     {
+        // Act
         var response = await _client.GetAsync("/events");
 
+        // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
     }
@@ -29,8 +31,10 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task GetTopEvents_Anonymous_ReturnsOkAndArray()
     {
+        // Act
         var response = await _client.GetAsync("/events/top");
 
+        // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
 
@@ -42,8 +46,10 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task CreateEvent_WithoutToken_Returns401ProblemDetails()
     {
+        // Act
         var response = await CreateEventAsync(_client);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
@@ -51,10 +57,13 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task CreateEvent_WithUserToken_Returns403ProblemDetails()
     {
+        // Arrange
         using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "User"));
 
+        // Act
         var response = await CreateEventAsync(client);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
@@ -62,10 +71,13 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task CreateEvent_WithAdminToken_ReturnsCreated()
     {
+        // Arrange
         using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "Admin"));
 
+        // Act
         var response = await CreateEventAsync(client);
 
+        // Assert
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
         var created = await response.Content.ReadFromJsonAsync<EventResponse>();
@@ -78,10 +90,12 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task UpdateAndDelete_WithAdminToken_ReturnNoContent()
     {
+        // Arrange
         using var client = AuthorizedClient(TestJwt.Create(Guid.NewGuid(), "Admin"));
         var created = await CreateEventAsync(client);
         var id = (await created.Content.ReadFromJsonAsync<EventResponse>())!.Id;
 
+        // Act
         var update = await client.PutAsync($"/events/{id}", JsonContent.Create(new
         {
             title = "Updated",
@@ -92,6 +106,7 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
 
         var delete = await client.DeleteAsync($"/events/{id}");
 
+        // Assert
         Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
     }
@@ -99,8 +114,10 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task GetUnknownEvent_Returns404ProblemDetails()
     {
+        // Act
         var response = await _client.GetAsync($"/events/{Guid.NewGuid()}");
 
+        // Assert
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
@@ -108,15 +125,20 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     [Fact]
     public async Task PatchEvents_Returns405()
     {
+        // Act
         var response = await _client.PatchAsync("/events", content: null);
 
+        // Assert
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
 
     [Fact]
     public async Task Swagger_ProtectsOnlyAdminOperations()
     {
+        // Act
         var response = await _client.GetAsync("/swagger/v1/swagger.json");
+
+        // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

@@ -77,10 +77,12 @@ public class EventServiceCacheTests
     [Fact]
     public async Task GetById_UnknownEvent_ThrowsAndDoesNotCache()
     {
-        // Act & Assert
-        await Assert.ThrowsAsync<EventNotFoundException>(
+        // Act
+        var exception = await Record.ExceptionAsync(
             () => _service.GetByIdAsync(Guid.NewGuid()));
 
+        // Assert
+        Assert.IsType<EventNotFoundException>(exception);
         Assert.Empty(_cache.Sets);
     }
 
