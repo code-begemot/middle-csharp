@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MiddleCsharp.Events.Presentation</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiddleCsharp.Events.Application\MiddleCsharp.Events.Application.csproj" />
+    <ProjectReference Include="..\MiddleCsharp.Events.Domain\MiddleCsharp.Events.Domain.csproj" />
+    <ProjectReference Include="..\MiddleCsharp.Events.Infrastructure\MiddleCsharp.Events.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MiddleCsharp.Events.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+.git/
+.gitignore
+.idea/
+.vs/
+.vscode/
+**/*.user
+**/*.suo
+README.md
+AGENTS.md
+middle-csharp.http
+tests/

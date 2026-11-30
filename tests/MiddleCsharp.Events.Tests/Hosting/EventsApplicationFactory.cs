@@ -1,0 +1,45 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using MiddleCsharp.Events.Infrastructure.Persistence;
+
+namespace MiddleCsharp.Events.Tests.Hosting;
+
+public sealed class EventsApplicationFactory : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Secret"] = TestJwt.Secret,
+                ["Jwt:Issuer"] = TestJwt.Issuer,
+                ["Jwt:Audience"] = TestJwt.Audience,
+                ["Kafka:BootstrapServers"] = "localhost:9092",
+                ["Kafka:ConsumerGroup"] = "events-tests"
+            });
+        });
+
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<EventsDbContext>>();
+            services.RemoveAll<IDbContextOptionsConfiguration<EventsDbContext>>();
+
+            var databaseName = $"events-http-{Guid.NewGuid()}";
+
+            services.AddDbContext<EventsDbContext>(options =>
+                options.UseInMemoryDatabase(databaseName));
+
+            // The Kafka consumer and topic initializer must not start in HTTP tests.
+            services.RemoveAll<IHostedService>();
+        });
+    }
+}

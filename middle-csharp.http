@@ -1,197 +1,154 @@
-@middle_csharp_HostAddress = http://localhost:5027
-@adminPassword = <пароль из AdminSeed:Password>
+@users = http://localhost:5101
+@events = http://localhost:5102
+@bookings = http://localhost:5103
+@userLogin = alice
+@userPassword = secret123
 
-# Перед запуском поднимите PostgreSQL: docker compose up -d
-# Данные сохраняются в volume и переживают перезапуск приложения.
+# Инфраструктура и сервисы: docker compose up --build -d
 
-### Регистрация обычного пользователя: role не указан, создаётся User
-POST {{middle_csharp_HostAddress}}/auth/register
+### Регистрация пользователя: 204 No Content
+POST {{users}}/auth/register
 Content-Type: application/json
 
 {
-  "login": "alice",
-  "password": "secret123"
+  "login": "{{userLogin}}",
+  "password": "{{userPassword}}"
 }
 
-### Вход администратора (создан сидингом AdminSeed): 200 OK и accessToken
-# Задайте пароль заранее и подставьте его в @adminPassword:
-# dotnet user-secrets set "AdminSeed:Password" "<пароль не короче 12 символов>" --project src/MiddleCsharp.Presentation
+### Логин пользователя: 200 OK, accessToken
+# @name userLogin
+POST {{users}}/auth/login
+Content-Type: application/json
+
+{
+  "login": "{{userLogin}}",
+  "password": "{{userPassword}}"
+}
+
+### Логин администратора из AdminSeed: 200 OK
 # @name adminLogin
-POST {{middle_csharp_HostAddress}}/auth/login
+POST {{users}}/auth/login
 Content-Type: application/json
 
 {
   "login": "admin",
-  "password": "{{adminPassword}}"
+  "password": "{{$dotenv ADMIN_SEED_PASSWORD}}"
 }
 
-### Вход пользователя
-# @name userLogin
-POST {{middle_csharp_HostAddress}}/auth/login
+### Регистрация с role=Admin в теле: роль игнорируется, создаётся User
+# @name wannabeAdminRegister
+POST {{users}}/auth/register
 Content-Type: application/json
 
 {
-  "login": "alice",
-  "password": "secret123"
-}
-
-### Неверный пароль: 400 с тем же сообщением, что и для неизвестного логина
-POST {{middle_csharp_HostAddress}}/auth/login
-Content-Type: application/json
-
-{
-  "login": "alice",
-  "password": "wrong-password"
-}
-
-### Создать событие: доступно только Admin
-POST {{middle_csharp_HostAddress}}/events
-Content-Type: application/json
-Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
-
-{
-  "title": "Meeting",
-  "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00Z",
-  "endAt": "2030-01-10T11:00:00Z",
-  "totalSeats": 3
-}
-
-### Создать событие без токена: 401 Unauthorized
-POST {{middle_csharp_HostAddress}}/events
-Content-Type: application/json
-
-{
-  "title": "Meeting",
-  "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00Z",
-  "endAt": "2030-01-10T11:00:00Z",
-  "totalSeats": 3
-}
-
-### Создать событие с токеном User: 403 Forbidden
-POST {{middle_csharp_HostAddress}}/events
-Content-Type: application/json
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
-
-{
-  "title": "Meeting",
-  "description": "Sprint planning",
-  "startAt": "2030-01-10T10:00:00Z",
-  "endAt": "2030-01-10T11:00:00Z",
-  "totalSeats": 3
-}
-
-### Регистрация администратора: role Admin (учебный сценарий для тестирования)
-# В реальном проекте самоповышение до Admin через регистрацию должно быть запрещено
-POST {{middle_csharp_HostAddress}}/auth/register
-Content-Type: application/json
-
-{
-  "login": "would-be-admin",
-  "password": "secret123",
+  "login": "wannabe-admin",
+  "password": "{{userPassword}}",
   "role": "Admin"
 }
 
-### Обновить событие с токеном User: 403 Forbidden
-PUT {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+### Логин пользователя, который пытался выдать себе Admin
+# @name wannabeAdminLogin
+POST {{users}}/auth/login
 Content-Type: application/json
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 
 {
-  "title": "Meeting (updated)",
-  "description": "Sprint planning v2",
-  "startAt": "2030-01-10T10:00:00Z",
-  "endAt": "2030-01-10T12:00:00Z"
+  "login": "wannabe-admin",
+  "password": "{{userPassword}}"
 }
 
-### Удалить событие с токеном User: 403 Forbidden
-DELETE {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+### Этот токен не даёт создать событие: 403 Forbidden
+POST {{events}}/events
+Content-Type: application/json
+Authorization: Bearer {{wannabeAdminLogin.response.body.$.accessToken}}
 
-### Список событий: доступен без токена
-GET {{middle_csharp_HostAddress}}/events
-Accept: application/json
+{
+  "title": "Escalation attempt",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
+  "totalSeats": 3
+}
 
-### Фильтр по названию (регистронезависимо, частичное совпадение)
-GET {{middle_csharp_HostAddress}}/events?title=meet
-Accept: application/json
-
-### Фильтр по датам: начинаются не раньше from и заканчиваются не позже to
-GET {{middle_csharp_HostAddress}}/events?from=2030-01-01T00:00:00&to=2030-12-31T23:59:59
-Accept: application/json
-
-### Комбинированная фильтрация + пагинация
-GET {{middle_csharp_HostAddress}}/events?title=team&from=2030-01-01T00:00:00&to=2030-12-31T23:59:59&page=2&pageSize=5
-Accept: application/json
-
-### Событие по id (подставь id из ответа POST /events)
-GET {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
-Accept: application/json
-
-### Несуществующее событие: 404 в формате Problem Details
-GET {{middle_csharp_HostAddress}}/events/11111111-1111-1111-1111-111111111111
-Accept: application/json
-
-### Обновить событие целиком: только Admin
-PUT {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+### Создание события: 201 Created
+# @name createEvent
+POST {{events}}/events
 Content-Type: application/json
 Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 
 {
-  "title": "Meeting (updated)",
-  "description": "Sprint planning v2",
+  "title": "Sprint 9 event",
+  "description": "Kafka flow",
   "startAt": "2030-01-10T10:00:00Z",
-  "endAt": "2030-01-10T12:00:00Z"
+  "endAt": "2030-01-10T11:00:00Z",
+  "totalSeats": 3
 }
 
-### Удалить событие: только Admin
-DELETE {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
+### Создание события без токена: 401 Unauthorized
+POST {{events}}/events
+Content-Type: application/json
+
+{
+  "title": "No token",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
+  "totalSeats": 3
+}
+
+### Создание события пользователем: 403 Forbidden
+POST {{events}}/events
+Content-Type: application/json
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}
+
+{
+  "title": "User cannot create",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z",
+  "totalSeats": 3
+}
+
+### Список событий с фильтрами: 200 OK
+GET {{events}}/events?title=sprint&from=2029-01-01T00:00:00Z&to=2031-01-01T00:00:00Z&page=1&pageSize=10
+
+### Событие по id: 200 OK
+GET {{events}}/events/{{createEvent.response.body.$.id}}
+
+### Обновление события: 204 No Content
+PUT {{events}}/events/{{createEvent.response.body.$.id}}
+Content-Type: application/json
 Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 
-### Создать бронь: нужен токен, 202 Accepted и Location
-# Подставь id события из ответа POST /events
-POST {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000/book
+{
+  "title": "Sprint 9 event updated",
+  "description": "Kafka flow",
+  "startAt": "2030-01-10T10:00:00Z",
+  "endAt": "2030-01-10T11:00:00Z"
+}
+
+### Создание брони: 202 Accepted, Location: /bookings/{id}
+# @name book
+POST {{bookings}}/events/{{createEvent.response.body.$.id}}/book
 Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 
-### Бронь без токена: 401 Unauthorized
-POST {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000/book
-
-### Прошедшее событие: 400 Bad Request
-# Создай событие с startAt в прошлом и попробуй забронировать его
-
-### Бронь сверх лимита мест: 409 Conflict
-# Повтори запрос больше totalSeats раз
-
-### Проверить свободные места: availableSeats уменьшается после каждой брони
-GET {{middle_csharp_HostAddress}}/events/00000000-0000-0000-0000-000000000000
-Accept: application/json
-
-### Статус своей брони: сначала Pending, после обработки Confirmed
-# Подставь id брони из ответа POST /events/{id}/book
-GET {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
-Accept: application/json
-
-### Чужая бронь: 403 Forbidden
-# Подставь id брони, созданной другим пользователем
-GET {{middle_csharp_HostAddress}}/bookings/11111111-1111-1111-1111-111111111111
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
-Accept: application/json
-
-### Отменить свою бронь: 204 No Content
-DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+### Бронь по id: 200 OK, сначала Pending, затем Confirmed
+GET {{bookings}}/bookings/{{book.response.body.$.id}}
 Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 
-### Повторная отмена: 409 Conflict
-DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
+### Событие после подтверждения: availableSeats уменьшился через Kafka
+GET {{events}}/events/{{createEvent.response.body.$.id}}
+
+### Отмена подтверждённой брони: 204 No Content
+DELETE {{bookings}}/bookings/{{book.response.body.$.id}}
 Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 
-### Админ отменяет чужую бронь: 204 No Content
-DELETE {{middle_csharp_HostAddress}}/bookings/00000000-0000-0000-0000-000000000000
-Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+### Событие после отмены: availableSeats вернулся через BookingCancelled
+GET {{events}}/events/{{createEvent.response.body.$.id}}
 
-### Бронь по несуществующему id: 404 в формате Problem Details
-GET {{middle_csharp_HostAddress}}/bookings/22222222-2222-2222-2222-222222222222
-Authorization: Bearer {{userLogin.response.body.$.accessToken}}
-Accept: application/json
+### Неизвестное событие: 404 Not Found
+GET {{events}}/events/00000000-0000-0000-0000-000000000001
+
+### Неподдерживаемый метод: 405 Method Not Allowed
+PATCH {{events}}/events
+
+### Swagger каждого сервиса
+GET {{users}}/swagger/v1/swagger.json
+GET {{events}}/swagger/v1/swagger.json
+GET {{bookings}}/swagger/v1/swagger.json
