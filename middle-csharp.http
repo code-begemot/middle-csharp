@@ -108,7 +108,10 @@ Authorization: Bearer {{userLogin.response.body.$.accessToken}}
 ### Список событий с фильтрами: 200 OK
 GET {{events}}/events?title=sprint&from=2029-01-01T00:00:00Z&to=2031-01-01T00:00:00Z&page=1&pageSize=10
 
-### Событие по id: 200 OK
+### Топ-10 популярных событий: 200 OK, кеш events:top10
+GET {{events}}/events/top
+
+### Событие по id: 200 OK, кеш event:{id}
 GET {{events}}/events/{{createEvent.response.body.$.id}}
 
 ### Обновление события: 204 No Content

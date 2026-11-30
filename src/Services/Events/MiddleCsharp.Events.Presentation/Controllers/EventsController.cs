@@ -44,6 +44,22 @@ public class EventsController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("top")]
+    [ProducesResponseType(
+        typeof(IReadOnlyList<EventResponse>),
+        StatusCodes.Status200OK,
+        "application/json")]
+    [ProducesResponseType(
+        typeof(ProblemDetails),
+        StatusCodes.Status500InternalServerError,
+        "application/problem+json")]
+    public async Task<ActionResult<IReadOnlyList<EventResponse>>> GetTop(
+        CancellationToken cancellationToken)
+    {
+        var result = await _eventService.GetTopAsync(cancellationToken);
+        return Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType(
         typeof(EventResponse),

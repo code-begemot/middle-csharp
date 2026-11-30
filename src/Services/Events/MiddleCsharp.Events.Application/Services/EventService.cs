@@ -1,4 +1,7 @@
+using Microsoft.Extensions.Options;
+using MiddleCsharp.Events.Application.Abstractions.Caching;
 using MiddleCsharp.Events.Application.Abstractions.Persistence;
+using MiddleCsharp.Events.Application.Caching;
 using MiddleCsharp.Events.Application.Commands;
 using MiddleCsharp.Events.Application.Concurrency;
 using MiddleCsharp.Events.Application.DTOs;
@@ -9,25 +12,49 @@ namespace MiddleCsharp.Events.Application.Services;
 
 internal sealed class EventService : IEventService
 {
+    private const int TopEventsCount = 10;
+
     private readonly IEventRepository _events;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISeatReservationLock _seatReservationLock;
+    private readonly ICacheService _cache;
+    private readonly IOptions<CacheOptions> _cacheOptions;
 
     public EventService(
         IEventRepository events,
         IUnitOfWork unitOfWork,
-        ISeatReservationLock seatReservationLock)
+        ISeatReservationLock seatReservationLock,
+        ICacheService cache,
+        IOptions<CacheOptions> cacheOptions)
     {
         _events = events;
         _unitOfWork = unitOfWork;
         _seatReservationLock = seatReservationLock;
+        _cache = cache;
+        _cacheOptions = cacheOptions;
     }
 
     public async Task<EventResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var evt = await _events.GetByIdAsync(id, cancellationToken);
+        var cacheKey = EventCacheKeys.ForEvent(id);
+        var cached = await _cache.GetAsync<EventResponse>(cacheKey, cancellationToken);
 
-        return (evt ?? throw new EventNotFoundException(id)).ToResponse();
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var evt = await _events.GetByIdAsync(id, cancellationToken)
+            ?? throw new EventNotFoundException(id);
+        var response = evt.ToResponse();
+
+        await _cache.SetAsync(
+            cacheKey,
+            response,
+            _cacheOptions.Value.EventTtl,
+            cancellationToken);
+
+        return response;
     }
 
     public async Task<PaginatedResult<EventResponse>> GetAllAsync(
@@ -54,6 +81,30 @@ internal sealed class EventService : IEventService
         var result = await _events.GetPageAsync(filter, page, pageSize, cancellationToken);
 
         return result.ToResponse();
+    }
+
+    public async Task<IReadOnlyList<EventResponse>> GetTopAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var cached = await _cache.GetAsync<List<EventResponse>>(
+            EventCacheKeys.TopEvents,
+            cancellationToken);
+
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var events = await _events.GetTopByOccupancyAsync(TopEventsCount, cancellationToken);
+        var responses = events.Select(evt => evt.ToResponse()).ToList();
+
+        await _cache.SetAsync(
+            EventCacheKeys.TopEvents,
+            responses,
+            _cacheOptions.Value.TopEventsTtl,
+            cancellationToken);
+
+        return responses;
     }
 
     public async Task<EventResponse> CreateAsync(
@@ -92,10 +143,15 @@ internal sealed class EventService : IEventService
             command.EndAt);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // The database is committed first; the cache is only an accelerator.
+        await InvalidateEventCacheAsync(id, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        var deleted = false;
+
         await _seatReservationLock.WaitAsync(cancellationToken);
 
         try
@@ -106,12 +162,21 @@ internal sealed class EventService : IEventService
             }
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+            deleted = true;
         }
         finally
         {
             _seatReservationLock.Release();
         }
+
+        if (deleted)
+        {
+            await InvalidateEventCacheAsync(id, cancellationToken);
+        }
     }
+
+    private Task InvalidateEventCacheAsync(Guid id, CancellationToken cancellationToken) =>
+        _cache.RemoveAsync(EventCacheKeys.ForEvent(id), cancellationToken);
 
     private static void Validate(Event evt)
     {

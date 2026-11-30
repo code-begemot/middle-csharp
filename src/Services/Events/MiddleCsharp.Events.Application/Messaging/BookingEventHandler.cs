@@ -1,6 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
 using MiddleCsharp.Contracts;
+using MiddleCsharp.Events.Application.Abstractions.Caching;
 using MiddleCsharp.Events.Application.Abstractions.Persistence;
+using MiddleCsharp.Events.Application.Caching;
 using MiddleCsharp.Events.Application.Concurrency;
 using MiddleCsharp.Events.Application.Exceptions;
 using MiddleCsharp.Events.Domain.Entities;
@@ -34,6 +36,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISeatReservationLock _seatReservationLock;
     private readonly IBookingRejectedPublisher _publisher;
+    private readonly ICacheService _cache;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<BookingEventHandler> _logger;
 
@@ -43,6 +46,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         IUnitOfWork unitOfWork,
         ISeatReservationLock seatReservationLock,
         IBookingRejectedPublisher publisher,
+        ICacheService cache,
         TimeProvider timeProvider,
         ILogger<BookingEventHandler> logger)
     {
@@ -51,6 +55,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         _unitOfWork = unitOfWork;
         _seatReservationLock = seatReservationLock;
         _publisher = publisher;
+        _cache = cache;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -132,6 +137,12 @@ internal sealed class BookingEventHandler : IBookingEventHandler
 
             await PublishRejectedAsync(result.Rejection, cancellationToken);
         }
+
+        if (result.Applied)
+        {
+            // AvailableSeats changed, so a cached event response is stale now.
+            await InvalidateEventCacheAsync(message.EventId, cancellationToken);
+        }
     }
 
     public async Task HandleCancelledAsync(
@@ -146,6 +157,8 @@ internal sealed class BookingEventHandler : IBookingEventHandler
                 message.Seats);
             return;
         }
+
+        Guid? invalidatedEventId = null;
 
         await _seatReservationLock.WaitAsync(cancellationToken);
 
@@ -210,6 +223,8 @@ internal sealed class BookingEventHandler : IBookingEventHandler
                 return;
             }
 
+            invalidatedEventId = reservation.EventId;
+
             _logger.LogInformation(
                 "BookingCancelled {BookingId} consumed: event {EventId} now has {AvailableSeats} available seats",
                 message.BookingId,
@@ -219,6 +234,12 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         finally
         {
             _seatReservationLock.Release();
+        }
+
+        if (invalidatedEventId is not null)
+        {
+            // AvailableSeats changed, so a cached event response is stale now.
+            await InvalidateEventCacheAsync(invalidatedEventId.Value, cancellationToken);
         }
     }
 
@@ -307,6 +328,9 @@ internal sealed class BookingEventHandler : IBookingEventHandler
             throw;
         }
     }
+
+    private Task InvalidateEventCacheAsync(Guid eventId, CancellationToken cancellationToken) =>
+        _cache.RemoveAsync(EventCacheKeys.ForEvent(eventId), cancellationToken);
 
     private async Task<bool> TrySaveAsync(CancellationToken cancellationToken)
     {
