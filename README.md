@@ -137,11 +137,21 @@ tests/
 - `GET /events` и `GET /events/{id}` — анонимные.
 - Все эндпоинты броней требуют аутентификации. Владелец читает и отменяет свою бронь; `Admin` может читать и отменять любую.
 - Пароли хранятся PBKDF2-HMAC-SHA256.
-- Первый администратор создаётся сидингом `AdminSeed` в сервисе Users. В `docker-compose.yml` для учебного запуска задан `admin` / `AdminSecret!2026`; в реальном окружении пароль и JWT-секрет нужно переопределить.
+- Первый администратор создаётся сидингом `AdminSeed` в сервисе Users. Логин задан в `docker-compose.yml` (`admin`), а пароль берётся из `ADMIN_SEED_PASSWORD` в `.env`; JWT-секрет — из `JWT_SECRET`. В репозитории лежит только образец `.env.example` с placeholder-значениями.
 
 ## Быстрый запуск через Docker
 
 Требования: Docker Desktop или Docker Engine с Compose.
+
+Перед первым запуском скопируйте образец окружения и замените значения:
+
+```bash
+cp .env.example .env
+```
+
+`docker-compose.yml` читает `JWT_SECRET`, `ADMIN_SEED_PASSWORD` и `POSTGRES_PASSWORD` из `.env`. Файл `.env` в `.gitignore`; если его нет, `docker compose` остановится с сообщением о недостающей переменной, а не запустится с паролем из репозитория.
+
+Если базы уже созданы предыдущим запуском, их пароль остался прежним: либо оставьте в `.env` `POSTGRES_PASSWORD=postgres`, либо пересоздайте данные командой `docker compose down -v`.
 
 ```bash
 docker compose up --build -d
@@ -171,6 +181,8 @@ docker compose down -v
 Пример для bash. Нужны `curl` и `jq`.
 
 ```bash
+set -a; source .env; set +a
+
 USERS=http://localhost:5101
 EVENTS=http://localhost:5102
 BOOKINGS=http://localhost:5103
@@ -187,7 +199,7 @@ USER_TOKEN=$(curl -s -X POST "$USERS/auth/login" \
 # 2. Администратор из AdminSeed
 ADMIN_TOKEN=$(curl -s -X POST "$USERS/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"login":"admin","password":"AdminSecret!2026"}' | jq -r .accessToken)
+  -d "{\"login\":\"admin\",\"password\":\"$ADMIN_SEED_PASSWORD\"}" | jq -r .accessToken)
 
 # 3. Событие на 3 места
 EVENT_ID=$(curl -s -X POST "$EVENTS/events" \
@@ -286,7 +298,7 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 | `BookingProcessing:PollingInterval`, `BookingProcessing:ProcessingDelay` | параметры фоновой обработки |
 | `Outbox:PollingInterval`, `Outbox:BatchSize` | параметры публикации transactional outbox |
 
-Локальные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. В Docker они переопределяются переменными окружения из `docker-compose.yml`.
+Локальные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. В Docker они переопределяются переменными окружения из `docker-compose.yml`, а те берут значения из `.env` (образец — `.env.example`): `JWT_SECRET`, `ADMIN_SEED_PASSWORD`, `POSTGRES_PASSWORD`. Реальные секреты в репозиторий не попадают.
 
 ### Локальный запуск без Docker для сервисов
 
@@ -306,7 +318,7 @@ dotnet run --project src/Services/Bookings/MiddleCsharp.Bookings.Presentation
 иначе Users стартует без администратора и создать событие будет некому:
 
 ```bash
-AdminSeed__Password='AdminSecret!2026' \
+AdminSeed__Password='<пароль не короче 12 символов>' \
   dotnet run --project src/Services/Users/MiddleCsharp.Users.Presentation
 ```
 
