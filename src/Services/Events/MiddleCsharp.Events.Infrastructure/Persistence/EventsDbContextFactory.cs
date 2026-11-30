@@ -6,7 +6,7 @@ namespace MiddleCsharp.Events.Infrastructure.Persistence;
 internal sealed class EventsDbContextFactory : IDesignTimeDbContextFactory<EventsDbContext>
 {
     private const string DefaultConnectionString =
-        "Host=localhost;Port=5434;Database=eventsdb;Username=postgres;Password=postgres";
+        "Host=localhost;Port=5434;Database=eventsdb;Username=postgres";
 
     public EventsDbContext CreateDbContext(string[] args)
     {

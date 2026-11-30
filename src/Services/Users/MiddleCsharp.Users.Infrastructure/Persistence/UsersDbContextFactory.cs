@@ -6,7 +6,7 @@ namespace MiddleCsharp.Users.Infrastructure.Persistence;
 internal sealed class UsersDbContextFactory : IDesignTimeDbContextFactory<UsersDbContext>
 {
     private const string DefaultConnectionString =
-        "Host=localhost;Port=5433;Database=usersdb;Username=postgres;Password=postgres";
+        "Host=localhost;Port=5433;Database=usersdb;Username=postgres";
 
     public UsersDbContext CreateDbContext(string[] args)
     {
