@@ -11,7 +11,7 @@ namespace MiddleCsharp.Users.Tests.Services;
 public class AdminSeederTests
 {
     private const string SeedLogin = "admin";
-    private const string SeedPassword = "AdminSecret!2026";
+    private const string SeedPassword = "test-only-seed-password";
 
     [Fact]
     public async Task SeedAsync_Configured_CreatesAdminWithHashedPassword()

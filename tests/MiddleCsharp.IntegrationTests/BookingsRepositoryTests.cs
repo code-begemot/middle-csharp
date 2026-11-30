@@ -70,14 +70,14 @@ public sealed class BookingsRepositoryTests : BookingsRepositoryTestBase
     }
 
     [Fact]
-    public async Task GetByIdForUpdateAsync_PersistsConfirmation()
+    public async Task GetTrackedByIdAsync_PersistsConfirmation()
     {
         // Arrange
         var booking = await AddPendingBookingAsync(Guid.NewGuid(), Guid.NewGuid());
         var processedAt = CreatedAt.AddSeconds(5);
 
         // Act
-        var stored = await Bookings.GetByIdForUpdateAsync(booking.Id);
+        var stored = await Bookings.GetTrackedByIdAsync(booking.Id);
         Assert.NotNull(stored);
         stored.Confirm(processedAt);
         await UnitOfWork.SaveChangesAsync();
@@ -99,13 +99,13 @@ public sealed class BookingsRepositoryTests : BookingsRepositoryTestBase
         await AddPendingBookingAsync(Guid.NewGuid(), userId);
 
         var confirmed = await AddPendingBookingAsync(Guid.NewGuid(), userId);
-        var tracked = await Bookings.GetByIdForUpdateAsync(confirmed.Id);
+        var tracked = await Bookings.GetTrackedByIdAsync(confirmed.Id);
         Assert.NotNull(tracked);
         tracked.Confirm(CreatedAt.AddSeconds(5));
         await UnitOfWork.SaveChangesAsync();
 
         var cancelled = await AddPendingBookingAsync(Guid.NewGuid(), userId);
-        var cancelledTracked = await Bookings.GetByIdForUpdateAsync(cancelled.Id);
+        var cancelledTracked = await Bookings.GetTrackedByIdAsync(cancelled.Id);
         Assert.NotNull(cancelledTracked);
         cancelledTracked.Cancel(CreatedAt.AddSeconds(5));
         await UnitOfWork.SaveChangesAsync();
@@ -126,7 +126,7 @@ public sealed class BookingsRepositoryTests : BookingsRepositoryTestBase
         var second = await AddPendingBookingAsync(Guid.NewGuid(), userId, CreatedAt.AddMinutes(2));
         var confirmed = await AddPendingBookingAsync(Guid.NewGuid(), userId, CreatedAt.AddMinutes(1));
 
-        var tracked = await Bookings.GetByIdForUpdateAsync(confirmed.Id);
+        var tracked = await Bookings.GetTrackedByIdAsync(confirmed.Id);
         Assert.NotNull(tracked);
         tracked.Confirm(CreatedAt.AddMinutes(5));
         await UnitOfWork.SaveChangesAsync();

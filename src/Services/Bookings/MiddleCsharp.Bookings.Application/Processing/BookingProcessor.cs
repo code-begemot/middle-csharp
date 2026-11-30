@@ -49,7 +49,7 @@ internal sealed class BookingProcessor
             {
                 _unitOfWork.ClearChanges();
 
-                var booking = await _bookings.GetByIdForUpdateAsync(bookingId, cancellationToken);
+                var booking = await _bookings.GetTrackedByIdAsync(bookingId, cancellationToken);
 
                 if (booking is null || booking.Status != BookingStatus.Pending)
                 {

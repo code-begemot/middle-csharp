@@ -19,7 +19,7 @@ internal sealed class BookingRepository : IBookingRepository
             .AsNoTracking()
             .SingleOrDefaultAsync(stored => stored.Id == id, cancellationToken);
 
-    public async Task<Booking?> GetByIdForUpdateAsync(
+    public async Task<Booking?> GetTrackedByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default) =>
         await _context.Bookings

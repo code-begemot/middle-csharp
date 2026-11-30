@@ -66,7 +66,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
 
         try
         {
-            existing = await _reservations.GetByIdForUpdateAsync(message.BookingId, cancellationToken);
+            existing = await _reservations.GetTrackedByIdAsync(message.BookingId, cancellationToken);
 
             if (existing is null)
             {
@@ -151,7 +151,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
 
         try
         {
-            var reservation = await _reservations.GetByIdForUpdateAsync(message.BookingId, cancellationToken);
+            var reservation = await _reservations.GetTrackedByIdAsync(message.BookingId, cancellationToken);
 
             if (reservation is null)
             {
@@ -189,7 +189,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
                 return;
             }
 
-            var evt = await _events.GetByIdForUpdateAsync(reservation.EventId, cancellationToken);
+            var evt = await _events.GetTrackedByIdAsync(reservation.EventId, cancellationToken);
 
             if (evt is null)
             {
@@ -227,7 +227,7 @@ internal sealed class BookingEventHandler : IBookingEventHandler
         CancellationToken cancellationToken)
     {
         var processedAt = _timeProvider.GetUtcNow().UtcDateTime;
-        var evt = await _events.GetByIdForUpdateAsync(message.EventId, cancellationToken);
+        var evt = await _events.GetTrackedByIdAsync(message.EventId, cancellationToken);
 
         var rejectionReason = message.Seats <= 0
             ? "Seat count is invalid."

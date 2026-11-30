@@ -6,7 +6,11 @@ public interface IBookingRepository
 {
     Task<Booking?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<Booking?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Returns the booking as a tracked entity so later changes are persisted by
+    /// <c>SaveChangesAsync</c>. This does not take a database row lock.
+    /// </summary>
+    Task<Booking?> GetTrackedByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<int> CountActiveByUserAsync(Guid userId, CancellationToken cancellationToken = default);
 

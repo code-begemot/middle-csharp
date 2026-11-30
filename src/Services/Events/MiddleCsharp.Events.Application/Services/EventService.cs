@@ -82,7 +82,7 @@ internal sealed class EventService : IEventService
     {
         ValidateDetails(command.Title, command.Description, command.StartAt, command.EndAt);
 
-        var stored = await _events.GetByIdForUpdateAsync(id, cancellationToken)
+        var stored = await _events.GetTrackedByIdAsync(id, cancellationToken)
             ?? throw new EventNotFoundException(id);
 
         stored.UpdateDetails(

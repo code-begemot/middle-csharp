@@ -7,7 +7,11 @@ public interface IEventRepository
 {
     Task<Event?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<Event?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Returns the event as a tracked entity so later changes are persisted by
+    /// <c>SaveChangesAsync</c>. This does not take a database row lock.
+    /// </summary>
+    Task<Event?> GetTrackedByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<PaginatedResult<Event>> GetPageAsync(
         EventFilter filter,

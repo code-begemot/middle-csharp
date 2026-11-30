@@ -23,7 +23,7 @@ public sealed class UsersApplicationFactory : WebApplicationFactory<Program>
                 ["Jwt:Issuer"] = "MiddleCsharp",
                 ["Jwt:Audience"] = "MiddleCsharp.Client",
                 ["AdminSeed:Login"] = "admin",
-                ["AdminSeed:Password"] = "AdminSecret!2026"
+                ["AdminSeed:Password"] = "test-only-seed-password"
             });
         });
 

@@ -19,7 +19,7 @@ internal sealed class EventRepository : IEventRepository
             .AsNoTracking()
             .SingleOrDefaultAsync(stored => stored.Id == id, cancellationToken);
 
-    public async Task<Event?> GetByIdForUpdateAsync(
+    public async Task<Event?> GetTrackedByIdAsync(
         Guid id,
         CancellationToken cancellationToken = default) =>
         await _context.Events

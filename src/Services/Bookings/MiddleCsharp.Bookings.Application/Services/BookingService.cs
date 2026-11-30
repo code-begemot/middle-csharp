@@ -111,7 +111,7 @@ internal sealed class BookingService : IBookingService
         {
             _unitOfWork.ClearChanges();
 
-            var booking = await _bookings.GetByIdForUpdateAsync(bookingId, cancellationToken)
+            var booking = await _bookings.GetTrackedByIdAsync(bookingId, cancellationToken)
                 ?? throw new BookingNotFoundException(bookingId);
 
             EnsureAccess(booking, requestingUserId, isAdmin);

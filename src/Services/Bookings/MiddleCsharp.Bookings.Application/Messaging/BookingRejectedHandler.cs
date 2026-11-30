@@ -49,7 +49,7 @@ internal sealed class BookingRejectedHandler : IBookingRejectedHandler
         {
             _unitOfWork.ClearChanges();
 
-            var booking = await _bookings.GetByIdForUpdateAsync(message.BookingId, cancellationToken);
+            var booking = await _bookings.GetTrackedByIdAsync(message.BookingId, cancellationToken);
 
             if (booking is null)
             {

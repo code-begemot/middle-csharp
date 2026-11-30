@@ -13,7 +13,7 @@ internal sealed class BookingReservationRepository : IBookingReservationReposito
         _context = context;
     }
 
-    public async Task<BookingReservation?> GetByIdForUpdateAsync(
+    public async Task<BookingReservation?> GetTrackedByIdAsync(
         Guid bookingId,
         CancellationToken cancellationToken = default) =>
         await _context.BookingReservations

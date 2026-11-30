@@ -18,7 +18,7 @@ public sealed class BookingReservationRepositoryTests : EventsRepositoryTestBase
     }
 
     [Fact]
-    public async Task AddAsync_ThenGetByIdForUpdate_ReturnsStoredReservation()
+    public async Task AddAsync_ThenGetTrackedById_ReturnsStoredReservation()
     {
         // Arrange
         var created = await AddEventAsync(totalSeats: 5);
@@ -30,7 +30,7 @@ public sealed class BookingReservationRepositoryTests : EventsRepositoryTestBase
         await UnitOfWork.SaveChangesAsync();
 
         // Assert
-        var stored = await repository.GetByIdForUpdateAsync(reservation.BookingId);
+        var stored = await repository.GetTrackedByIdAsync(reservation.BookingId);
         Assert.NotNull(stored);
         Assert.Equal(created.Id, stored.EventId);
         Assert.Equal(1, stored.Seats);
@@ -39,7 +39,7 @@ public sealed class BookingReservationRepositoryTests : EventsRepositoryTestBase
     }
 
     [Fact]
-    public async Task GetByIdForUpdateAsync_PersistsReleasedStatus()
+    public async Task GetTrackedByIdAsync_PersistsReleasedStatus()
     {
         // Arrange
         var created = await AddEventAsync(totalSeats: 5);
@@ -50,7 +50,7 @@ public sealed class BookingReservationRepositoryTests : EventsRepositoryTestBase
         var bookingId = (await Context.BookingReservations.AsNoTracking().SingleAsync()).BookingId;
 
         // Act
-        var stored = await repository.GetByIdForUpdateAsync(bookingId);
+        var stored = await repository.GetTrackedByIdAsync(bookingId);
         Assert.NotNull(stored);
         stored.Release(Now.AddMinutes(1));
         await UnitOfWork.SaveChangesAsync();

@@ -65,13 +65,13 @@ public sealed class EventsRepositoryTests : EventsRepositoryTestBase
     }
 
     [Fact]
-    public async Task GetByIdForUpdateAsync_PersistsChangesAndReservedSeats()
+    public async Task GetTrackedByIdAsync_PersistsChangesAndReservedSeats()
     {
         // Arrange
         var created = await AddEventAsync(totalSeats: 5);
 
         // Act
-        var stored = await Events.GetByIdForUpdateAsync(created.Id);
+        var stored = await Events.GetTrackedByIdAsync(created.Id);
         Assert.NotNull(stored);
         stored.UpdateDetails("Updated", "Updated description", stored.StartAt, stored.EndAt);
         Assert.True(stored.TryReserveSeats(2));
