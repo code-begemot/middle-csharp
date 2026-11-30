@@ -1,4 +1,5 @@
 using MiddleCsharp.Contracts;
+using MiddleCsharp.Events.Application.Caching;
 using MiddleCsharp.Events.Application.Messaging;
 using MiddleCsharp.Events.Application.Services;
 using MiddleCsharp.Events.Tests.Caching;
@@ -38,7 +39,7 @@ public class BookingEventHandlerCacheTests : IDisposable
                 DateTime.UtcNow));
 
         // Assert
-        Assert.Contains($"event:{created.Id}", _cache.RemovedKeys);
+        Assert.Contains(EventCacheKeys.ForEvent(created.Id), _cache.RemovedKeys);
     }
 
     [Fact]
@@ -69,7 +70,7 @@ public class BookingEventHandlerCacheTests : IDisposable
                 DateTime.UtcNow));
 
         // Assert
-        Assert.Contains($"event:{created.Id}", _cache.RemovedKeys);
+        Assert.Contains(EventCacheKeys.ForEvent(created.Id), _cache.RemovedKeys);
     }
 
     [Fact]

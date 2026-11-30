@@ -42,7 +42,7 @@ public class EventServiceCacheTests
         // Arrange
         var id = Guid.NewGuid();
         var cached = NewResponse(id, "Cached event");
-        _cache.Preload($"event:{id}", cached);
+        _cache.Preload(EventCacheKeys.ForEvent(id), cached);
 
         // Act
         var result = await _service.GetByIdAsync(id);
@@ -69,7 +69,7 @@ public class EventServiceCacheTests
         Assert.Equal(1, _repository.GetByIdCalls);
 
         var set = Assert.Single(_cache.Sets);
-        Assert.Equal($"event:{stored.Id}", set.Key);
+        Assert.Equal(EventCacheKeys.ForEvent(stored.Id), set.Key);
         Assert.Equal(_options.EventTtl, set.Ttl);
         Assert.IsType<EventResponse>(set.Value);
     }
@@ -103,9 +103,9 @@ public class EventServiceCacheTests
 
         // Assert
         Assert.Equal(
-            new[] { "db:save", $"cache:remove:event:{stored.Id}" },
+            new[] { "db:save", $"cache:remove:{EventCacheKeys.ForEvent(stored.Id)}" },
             _journal);
-        Assert.Contains($"event:{stored.Id}", _cache.RemovedKeys);
+        Assert.Contains(EventCacheKeys.ForEvent(stored.Id), _cache.RemovedKeys);
     }
 
     [Fact]
@@ -121,9 +121,9 @@ public class EventServiceCacheTests
 
         // Assert
         Assert.Equal(
-            new[] { "db:save", $"cache:remove:event:{stored.Id}" },
+            new[] { "db:save", $"cache:remove:{EventCacheKeys.ForEvent(stored.Id)}" },
             _journal);
-        Assert.Contains($"event:{stored.Id}", _cache.RemovedKeys);
+        Assert.Contains(EventCacheKeys.ForEvent(stored.Id), _cache.RemovedKeys);
         Assert.Null(_repository.Find(stored.Id));
     }
 
@@ -136,7 +136,7 @@ public class EventServiceCacheTests
             NewResponse(Guid.NewGuid(), "First"),
             NewResponse(Guid.NewGuid(), "Second")
         };
-        _cache.Preload("events:top10", cached);
+        _cache.Preload(EventCacheKeys.TopEvents, cached);
 
         // Act
         var result = await _service.GetTopAsync();
@@ -168,7 +168,7 @@ public class EventServiceCacheTests
         Assert.Equal(10, _repository.LastTopCount);
 
         var set = Assert.Single(_cache.Sets);
-        Assert.Equal("events:top10", set.Key);
+        Assert.Equal(EventCacheKeys.TopEvents, set.Key);
         Assert.Equal(_options.TopEventsTtl, set.Ttl);
         Assert.IsType<List<EventResponse>>(set.Value);
     }
