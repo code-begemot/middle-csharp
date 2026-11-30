@@ -1,6 +1,6 @@
 # Middle C# — Events & Bookings Microservices
 
-Учебный проект девятого спринта: монолит разделён на три независимых сервиса, каждый со своей базой PostgreSQL. Сервисы общаются только через Apache Kafka, прямых HTTP-вызовов между ними нет. JWT-токен выдаёт сервис Users, а Events и Bookings проверяют его по общим секрету, издателю и аудитории.
+Учебный проект десятого спринта: монолит разделён на три независимых сервиса, каждый со своей базой PostgreSQL. Сервисы общаются только через Apache Kafka, прямых HTTP-вызовов между ними нет. JWT-токен выдаёт сервис Users, а Events и Bookings проверяют его по общим секрету, издателю и аудитории. Сервис Events кеширует событие по идентификатору и топ-10 популярных событий в Redis.
 
 ## Состав системы
 
@@ -11,6 +11,7 @@
 | `bookings-service` | создание и отмена броней, фоновая обработка, публикация в Kafka, подписка на `booking-rejected` | `5103` | `bookings-db`, БД `bookingsdb`, порт `5435` |
 | `zookeeper` | координация Kafka | `2181` | — |
 | `kafka` | брокер сообщений | `9092` | — |
+| `redis` | кеш событий и топа-10 сервиса Events | `6379` | — |
 
 Swagger:
 
@@ -52,8 +53,10 @@ tests/
 
 - **Domain** — сущности и доменные правила, без EF Core и ASP.NET Core;
 - **Application** — use cases, порты репозиториев, DTO и фоновая логика;
-- **Infrastructure** — EF Core, репозитории, миграции, Kafka;
+- **Infrastructure** — EF Core, репозитории, миграции, Kafka, Redis-кеш;
 - **Presentation** — контроллеры, JWT, Problem Details, Swagger, composition root.
+
+Абстракция кеша (`ICacheService`) лежит в Application, реализация на StackExchange.Redis — в Infrastructure сервиса Events. Application не знает про Redis.
 
 `MiddleCsharp.Contracts` — единственный общий проект. В нём лежат контракт сообщений и константы топиков; внутренние детали сервисов туда не попадают.
 
@@ -263,12 +266,15 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 | Метод | Путь | Доступ | Успех | Ошибки |
 |---|---|---|---|---|
 | GET | `/events` | анонимно | `200 OK` | `400`, `500` |
+| GET | `/events/top` | анонимно | `200 OK` | `500` |
 | GET | `/events/{id}` | анонимно | `200 OK` | `404`, `500` |
 | POST | `/events` | `Admin` | `201 Created` | `400`, `401`, `403`, `413`, `415`, `500` |
 | PUT | `/events/{id}` | `Admin` | `204 No Content` | `400`, `401`, `403`, `404`, `413`, `415`, `500` |
 | DELETE | `/events/{id}` | `Admin` | `204 No Content` | `401`, `403`, `404`, `500` |
 
 Параметры `GET /events`: `title`, `from`, `to`, `page` (по умолчанию 1), `pageSize` (по умолчанию 10, максимум 100). `from > to` даёт `400`. Сортировка стабильная: `StartAt`, затем `Id`.
+
+`GET /events/top` возвращает до 10 событий, отсортированных по убыванию доли проданных мест: `(totalSeats - availableSeats) / totalSeats`. При равной доле порядок стабилизируется по `StartAt`, затем по `Id`. В топ входят все события с `totalSeats > 0`, включая прошедшие и события без проданных мест; доля считается на лету, поэтому на холодном кеше это полный проход по таблице. Ответ кешируется под ключом `events:top10`.
 
 ### Bookings
 
@@ -288,23 +294,28 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 
 | Ключ | Назначение |
 |---|---|
-| `ConnectionStrings:DefaultConnection` | строка подключения к собственной БД сервиса |
+| `ConnectionStrings:DefaultConnection` | строка подключения к собственной БД сервиса; пароль задаётся через переменную окружения |
 | `Jwt:Secret`, `Jwt:Issuer`, `Jwt:Audience` | общие параметры JWT для всех трёх сервисов |
 | `Jwt:LifetimeMinutes` | время жизни токена (Users) |
 | `AdminSeed:Login`, `AdminSeed:Password` | сидинг администратора (Users) |
 | `Kafka:BootstrapServers` | адрес брокера |
 | `Kafka:ConsumerGroup` | группа потребителя: `events-service` для Events, `bookings-service` для Bookings |
+| `Redis:ConnectionString` | строка подключения к Redis; в Docker — `redis:6379`, локально — `localhost:6379` |
+| `Cache:EventTtl`, `Cache:TopEventsTtl` | TTL кеша события по id и топа-10 |
 | `Booking:MaxActiveBookingsPerUser` | лимит активных броней пользователя |
 | `BookingProcessing:PollingInterval`, `BookingProcessing:ProcessingDelay` | параметры фоновой обработки |
 | `Outbox:PollingInterval`, `Outbox:BatchSize` | параметры публикации transactional outbox |
 
-Локальные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. В Docker они переопределяются переменными окружения из `docker-compose.yml`, а те берут значения из `.env` (образец — `.env.example`): `JWT_SECRET`, `ADMIN_SEED_PASSWORD`, `POSTGRES_PASSWORD`. Реальные секреты в репозиторий не попадают.
+Локальные несекретные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. Строка подключения в `appsettings.json` содержит хост, порт, базу и пользователя, но не пароль: он передаётся только через `ConnectionStrings__DefaultConnection` (локальный запуск и design-time) либо через переменные `docker-compose.yml`, которые берут значения из `.env` (образец — `.env.example`): `JWT_SECRET`, `ADMIN_SEED_PASSWORD`, `POSTGRES_PASSWORD`. Реальные секреты в репозиторий не попадают.
 
 ### Локальный запуск без Docker для сервисов
 
 ```bash
 # инфраструктура
-docker compose up -d users-db events-db bookings-db kafka zookeeper
+docker compose up -d users-db events-db bookings-db kafka zookeeper redis
+
+# пароль баз из .env должен быть доступен в текущем терминале
+set -a; . ./.env; set +a
 
 # три процесса в отдельных терминалах
 dotnet run --project src/Services/Users/MiddleCsharp.Users.Presentation
@@ -312,7 +323,22 @@ dotnet run --project src/Services/Events/MiddleCsharp.Events.Presentation
 dotnet run --project src/Services/Bookings/MiddleCsharp.Bookings.Presentation
 ```
 
-Локальные порты: `5101`, `5102`, `5103`. Kafka доступна на `localhost:9092`.
+В `appsettings.json` строка подключения хранится без пароля. Перед запуском каждого процесса задайте полную строку; порт и база у каждого сервиса свои:
+
+```bash
+# Users
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5433;Database=usersdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+
+# Events
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5434;Database=eventsdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+
+# Bookings
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5435;Database=bookingsdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+```
+
+В PowerShell то же значение задаётся через `$env:ConnectionStrings__DefaultConnection = "..."`.
+
+Локальные порты: `5101`, `5102`, `5103`. Kafka доступна на `localhost:9092`, Redis — на `localhost:6379`. В Docker сервис Events получает `Redis__ConnectionString=redis:6379`.
 
 Для локального запуска администратора задайте пароль сидинга (не короче 12 символов),
 иначе Users стартует без администратора и создать событие будет некому:
@@ -321,6 +347,67 @@ dotnet run --project src/Services/Bookings/MiddleCsharp.Bookings.Presentation
 AdminSeed__Password='<пароль не короче 12 символов>' \
   dotnet run --project src/Services/Users/MiddleCsharp.Users.Presentation
 ```
+
+## Кеширование
+
+Redis подключён к сервису Events. Используется паттерн **Cache-Aside**: чтение сначала проверяет кеш, при промахе идёт в PostgreSQL и записывает результат в Redis. База данных остаётся источником истины, кеш — только ускорителем.
+
+| Что кешируется | Ключ | TTL по умолчанию | Когда обновляется |
+|---|---|---|---|
+| Событие для `GET /events/{id}` | `event:{id}` | 5 минут (`Cache:EventTtl`) | инвалидируется после `PUT`, `DELETE` и изменения мест из Kafka |
+| Топ-10 событий для `GET /events/top` | `events:top10` | 1 минута (`Cache:TopEventsTtl`) | только по TTL |
+
+Кешируются DTO (`EventResponse`), а не доменные сущности и не EF-объекты. Так в Redis не попадают навигационные свойства, трекер изменений и внутренние детали персистентности.
+
+### Почему выбрана инвалидация, а не обновление при записи
+
+Для `event:{id}` после успешного `SaveChangesAsync` ключ удаляется. Следующий читающий запрос промахнётся, прочитает актуальную строку из БД и прогреет кеш заново.
+
+Инвалидация выбрана потому, что:
+
+- у данных остаётся один источник истины — PostgreSQL;
+- не нужно повторять маппинг и сериализацию в сценариях записи;
+- нет риска записать в кеш состояние, которое ещё не закоммичено;
+- логика записи проще: `save → remove`, без отдельной ветки обновления.
+
+Порядок операций везде один: **сначала БД, потом кеш**. Если процесс упадёт между шагами, база останется актуальной, а кеш либо будет отсутствовать, либо устареет не дольше TTL. Инвалидация никогда не выполняется до `SaveChangesAsync`.
+
+### Почему топ-10 живёт только по TTL
+
+Топ — рейтинговый агрегат. Он меняется при каждом подтверждении брони, и удалять `events:top10` на каждое сообщение Kafka было бы лишней нагрузкой. Небольшое устаревание виджета допустимо, поэтому TTL в 1 минуту ограничивает его сверху. Событие по id, наоборот, показывается на странице события, где устаревшие `availableSeats` заметнее, поэтому там TTL больше, но есть явная инвалидация.
+
+### Kafka
+
+`BookingConfirmed` и `BookingCancelled` меняют `AvailableSeats` события. После успешного сохранения изменений обработчик удаляет `event:{eventId}`. При повторной доставке, отказе или tombstone, когда данные события не менялись, инвалидации нет. Топ-10 при бронировании не инвалидируется — он обновляется по TTL.
+
+### Недоступный Redis
+
+Клиент создаётся с `AbortOnConnectFail = false` и `BacklogPolicy = FailFast`, а таймауты подключения и операций ограничены двумя секундами. Ошибки чтения, записи и удаления логируются как warning и не пробрасываются в API: запрос идёт в PostgreSQL и обслуживается как обычно. Для известных ошибок подключения и таймаута пишется одна строка с причиной, без стектрейса, чтобы недоступный Redis не заливал лог. Сервис запускается и работает при недоступном Redis; после его возвращения кеш снова прогревается. Это поведение закреплено тестами `RedisCacheTests` и `EventsWithoutRedisTests`.
+
+### Проверка кеша вручную
+
+```bash
+# значение и оставшийся TTL события
+docker compose exec redis redis-cli GET event:<id>
+docker compose exec redis redis-cli TTL event:<id>
+
+# топ-10
+docker compose exec redis redis-cli GET events:top10
+
+# все ключи событий
+docker compose exec redis redis-cli --scan --pattern 'event:*'
+```
+
+Значения хранятся в JSON. После `PUT`/`DELETE` события ключ `event:{id}` должен исчезнуть; после подтверждения или отмены брони — тоже. Ключ `events:top10` исчезает только по истечении TTL.
+
+### Границы
+
+- cache stampede и одновременные промахи не координируются: несколько запросов могут сходить в БД и записать один и тот же ключ;
+- возможна гонка cache-aside: читатель, прочитавший старую строку до коммита, может записать её в кеш уже после инвалидации. Тогда устаревшее событие живёт не дольше `Cache:EventTtl`; ключи не версионируются, поэтому это осознанно принятый компромисс;
+- топ-10 может показывать удалённое или изменённое событие до истечения TTL;
+- при падении между коммитом БД и удалением ключа устаревшее событие живёт не дольше `Cache:EventTtl`;
+- кеш не переживает перезапуск Redis: после старта он пуст, данные прогреваются из БД;
+- `CancellationToken` проверяется перед обращением к Redis, но не передаётся в `StringGetAsync`/`StringSetAsync`/`KeyDeleteAsync`: в StackExchange.Redis нет перегрузок с токеном. Отмена во время уже начавшегося вызова не наблюдается, ожидание ограничено `AsyncTimeout` в 2 секунды.
 
 ## Миграции
 
@@ -348,6 +435,8 @@ dotnet ef migrations add <Name> \
 
 При старте каждый сервис применяет свои миграции через `MigrateAsync()`. `EnsureCreated()` не используется.
 
+Пароль в строке подключения не хранится, поэтому командам, которым нужно соединение с БД (например, `dotnet ef database update`), задайте `ConnectionStrings__DefaultConnection` с паролем. Для `dotnet ef migrations add` соединение не требуется.
+
 ## Тесты
 
 ```bash
@@ -357,9 +446,9 @@ dotnet test
 
 - `MiddleCsharp.Contracts.Tests` — константы топиков и JSON round-trip контрактов;
 - `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth` (включая игнорирование `role` из регистрации), middleware ошибок;
-- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected` (включая отмену до подтверждения и повторную публикацию отказа), HTTP-авторизация, middleware ошибок;
+- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, кеширование (попадание, промах, TTL, инвалидация при CRUD и Kafka-событиях, работа при недоступном Redis), идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected` (включая отмену до подтверждения и повторную публикацию отказа), HTTP-авторизация, `GET /events/top`, middleware ошибок;
 - `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок;
-- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории, `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`.
+- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
@@ -385,8 +474,23 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **Свои HTTP-слои у каждого сервиса.** Middleware ошибок, Problem Details, Swagger и JWT-настройка продублированы осознанно, чтобы сервисы не делили общий код кроме контрактов.
 - **Тесты без Kafka Testcontainers.** Контракты, handler, outbox worker и репозиторий outbox проверяются юнит- и интеграционными тестами на PostgreSQL; сквозной сценарий — вручную в compose.
 
+## Принятые решения десятого спринта
+
+- **Кеш за интерфейсом `ICacheService`.** Application не зависит от StackExchange.Redis; Redis-реализация и подключение живут в Infrastructure.
+- **Cache-Aside для двух сценариев.** `GET /events/{id}` и `GET /events/top` сначала читают кеш, при промахе идут в репозиторий и записывают результат с TTL.
+- **Инвалидация после записи.** `PUT` и `DELETE` удаляют `event:{id}` только после успешного `SaveChangesAsync`; следующий читающий запрос прогревает ключ.
+- **Топ-10 только по TTL.** Рейтинговый агрегат допускает небольшое устаревание; инвалидация на каждую бронь была бы избыточной.
+- **Kafka-обработчик инвалидирует событие.** `BookingConfirmed` и `BookingCancelled` меняют `AvailableSeats`, поэтому удаляют `event:{eventId}` после сохранения.
+- **Кешируются DTO.** В Redis попадает `EventResponse`, а не доменная сущность и не EF-объект.
+- **Redis-клиент — singleton.** `IConnectionMultiplexer` создаётся один раз и переиспользуется; `AbortOnConnectFail = false` позволяет сервису стартовать при недоступном Redis.
+- **Кеш деградирует молча для клиента.** Ошибки Redis логируются, но не превращаются в `500`: запрос обслуживает PostgreSQL.
+- **TTL и подключение — в конфигурации.** `Redis:ConnectionString`, `Cache:EventTtl`, `Cache:TopEventsTtl`; в Docker строка подключения переопределяется `Redis__ConnectionString=redis:6379`.
+- **Тесты с заглушками кеша и репозитория.** Проверены попадание, промах, TTL, инвалидация при CRUD и Kafka-сообщениях; сортировка топа дополнительно проверена на PostgreSQL. Отдельные тесты на закрытом порту проверяют, что `RedisCache` не бросает исключения, а сервис стартует и отвечает без Redis. Интеграционный тест на реальном Redis в Testcontainers проверяет запись, чтение, удаление и TTL ключей.
+
 ## Осознанно вне рамок
 
+- cache stampede и координация одновременных промахов;
+- инвалидация топа-10 при изменениях событий и бронированиях: ключ живёт по TTL;
 - ровно-однократная доставка: outbox даёт at-least-once, дубли отсекаются идемпотентными consumer-ами;
 - локальная проекция событий в Bookings и проверки существования/старта/мест при создании брони (вместо этого — компенсация `BookingRejected`);
 - выдача роли `Admin` через API: администратор создаётся только сидингом;

@@ -6,7 +6,7 @@ namespace MiddleCsharp.Bookings.Infrastructure.Persistence;
 internal sealed class BookingsDbContextFactory : IDesignTimeDbContextFactory<BookingsDbContext>
 {
     private const string DefaultConnectionString =
-        "Host=localhost;Port=5435;Database=bookingsdb;Username=postgres;Password=postgres";
+        "Host=localhost;Port=5435;Database=bookingsdb;Username=postgres";
 
     public BookingsDbContext CreateDbContext(string[] args)
     {

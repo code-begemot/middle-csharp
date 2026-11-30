@@ -6,7 +6,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using MiddleCsharp.Events.Application.Abstractions.Caching;
 using MiddleCsharp.Events.Infrastructure.Persistence;
+using MiddleCsharp.Events.Tests.Caching;
 
 namespace MiddleCsharp.Events.Tests.Hosting;
 
@@ -37,6 +39,9 @@ public sealed class EventsApplicationFactory : WebApplicationFactory<Program>
 
             services.AddDbContext<EventsDbContext>(options =>
                 options.UseInMemoryDatabase(databaseName));
+
+            services.RemoveAll<ICacheService>();
+            services.AddSingleton<ICacheService>(NullCacheService.Instance);
 
             // The Kafka consumer and topic initializer must not start in HTTP tests.
             services.RemoveAll<IHostedService>();

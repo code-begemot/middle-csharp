@@ -72,6 +72,26 @@ internal sealed class EventRepository : IEventRepository
         };
     }
 
+    public async Task<IReadOnlyList<Event>> GetTopByOccupancyAsync(
+        int count,
+        CancellationToken cancellationToken = default)
+    {
+        if (count <= 0)
+        {
+            return Array.Empty<Event>();
+        }
+
+        return await _context.Events
+            .AsNoTracking()
+            .Where(evt => evt.TotalSeats > 0)
+            .OrderByDescending(
+                evt => (double)(evt.TotalSeats - evt.AvailableSeats) / evt.TotalSeats)
+            .ThenBy(evt => evt.StartAt)
+            .ThenBy(evt => evt.Id)
+            .Take(count)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Event newEvent, CancellationToken cancellationToken = default)
     {
         await _context.Events.AddAsync(newEvent, cancellationToken);

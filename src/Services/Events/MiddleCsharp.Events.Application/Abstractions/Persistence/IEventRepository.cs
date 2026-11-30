@@ -19,6 +19,10 @@ public interface IEventRepository
         int pageSize,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Event>> GetTopByOccupancyAsync(
+        int count,
+        CancellationToken cancellationToken = default);
+
     Task AddAsync(Event newEvent, CancellationToken cancellationToken = default);
 
     Task<bool> RemoveAsync(Guid id, CancellationToken cancellationToken = default);

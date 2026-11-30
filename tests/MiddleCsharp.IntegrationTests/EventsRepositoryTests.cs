@@ -45,6 +45,62 @@ public sealed class EventsRepositoryTests : EventsRepositoryTestBase
     }
 
     [Fact]
+    public async Task GetTopByOccupancyAsync_OrdersBySoldPercentage()
+    {
+        // Arrange
+        var low = await AddEventAsync("Low", totalSeats: 10);
+        var high = await AddEventAsync("High", totalSeats: 10);
+        var medium = await AddEventAsync("Medium", totalSeats: 10);
+
+        await ReserveSeatsAsync(high.Id, 9);
+        await ReserveSeatsAsync(medium.Id, 5);
+
+        // Act
+        var result = await Events.GetTopByOccupancyAsync(10);
+
+        // Assert
+        Assert.Equal(
+            new[] { high.Id, medium.Id, low.Id },
+            result.Select(evt => evt.Id));
+    }
+
+    [Fact]
+    public async Task GetTopByOccupancyAsync_ReturnsAtMostRequestedCount()
+    {
+        // Arrange
+        for (var index = 0; index < 11; index++)
+        {
+            await AddEventAsync($"Event {index}", totalSeats: 10);
+        }
+
+        // Act
+        var result = await Events.GetTopByOccupancyAsync(10);
+
+        // Assert
+        Assert.Equal(10, result.Count);
+    }
+
+    [Fact]
+    public async Task GetTopByOccupancyAsync_EqualPercentage_OrdersByStartAt()
+    {
+        // Arrange
+        var later = await AddEventAsync(
+            "Later",
+            startAt: new DateTime(2025, 1, 10, 12, 0, 0),
+            totalSeats: 10);
+        var earlier = await AddEventAsync(
+            "Earlier",
+            startAt: new DateTime(2025, 1, 10, 10, 0, 0),
+            totalSeats: 10);
+
+        // Act
+        var result = await Events.GetTopByOccupancyAsync(10);
+
+        // Assert
+        Assert.Equal(new[] { earlier.Id, later.Id }, result.Select(evt => evt.Id));
+    }
+
+    [Fact]
     public async Task GetByIdAsync_DoesNotTrackEntity()
     {
         // Arrange
@@ -62,6 +118,14 @@ public sealed class EventsRepositoryTests : EventsRepositoryTestBase
             .AsNoTracking()
             .SingleAsync(evt => evt.Id == created.Id);
         Assert.Equal("Meeting", stored.Title);
+    }
+
+    private async Task ReserveSeatsAsync(Guid eventId, int seats)
+    {
+        var stored = await Events.GetTrackedByIdAsync(eventId);
+        Assert.NotNull(stored);
+        Assert.True(stored.TryReserveSeats(seats));
+        await UnitOfWork.SaveChangesAsync();
     }
 
     [Fact]

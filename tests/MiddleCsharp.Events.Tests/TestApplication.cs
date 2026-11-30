@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MiddleCsharp.Events.Application.Abstractions.Caching;
 using MiddleCsharp.Events.Application.Abstractions.Persistence;
+using MiddleCsharp.Events.Application.Caching;
 using MiddleCsharp.Events.Application.Concurrency;
 using MiddleCsharp.Events.Application.Messaging;
 using MiddleCsharp.Events.Application.Services;
 using MiddleCsharp.Events.Infrastructure.Persistence;
 using MiddleCsharp.Events.Infrastructure.Persistence.Repositories;
+using MiddleCsharp.Events.Tests.Caching;
 
 namespace MiddleCsharp.Events.Tests;
 
@@ -16,7 +19,8 @@ internal sealed class TestApplication : IDisposable
 
     public TestApplication(
         TimeProvider? timeProvider = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        ICacheService? cache = null)
     {
         var databaseName = Guid.NewGuid().ToString();
         var services = new ServiceCollection();
@@ -32,6 +36,8 @@ internal sealed class TestApplication : IDisposable
         services.AddSingleton<IBookingRejectedPublisher, FakeBookingRejectedPublisher>();
         services.AddSingleton<ISeatReservationLock, SeatReservationLock>();
         services.AddSingleton(timeProvider ?? TimeProvider.System);
+        services.AddOptions<CacheOptions>();
+        services.AddSingleton(cache ?? NullCacheService.Instance);
 
         configureServices?.Invoke(services);
 

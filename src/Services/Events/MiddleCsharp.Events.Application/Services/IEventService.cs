@@ -13,6 +13,8 @@ public interface IEventService
         int pageSize,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<EventResponse>> GetTopAsync(CancellationToken cancellationToken = default);
+
     Task<EventResponse> CreateAsync(
         CreateEventCommand command,
         CancellationToken cancellationToken = default);
