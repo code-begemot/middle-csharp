@@ -47,7 +47,7 @@ services:
     environment:
       POSTGRES_DB: usersdb
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
       - "5433:5432"
     volumes:
@@ -65,7 +65,7 @@ services:
     environment:
       POSTGRES_DB: eventsdb
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
       - "5434:5432"
     volumes:
@@ -83,7 +83,7 @@ services:
     environment:
       POSTGRES_DB: bookingsdb
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     ports:
       - "5435:5432"
     volumes:
@@ -103,12 +103,12 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: Host=users-db;Port=5432;Database=usersdb;Username=postgres;Password=postgres
-      Jwt__Secret: local-docker-only-jwt-secret-change-in-production
+      ConnectionStrings__DefaultConnection: Host=users-db;Port=5432;Database=usersdb;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      Jwt__Secret: ${JWT_SECRET:?set JWT_SECRET in .env}
       Jwt__Issuer: MiddleCsharp
       Jwt__Audience: MiddleCsharp.Client
       AdminSeed__Login: admin
-      AdminSeed__Password: "AdminSecret!2026"
+      AdminSeed__Password: ${ADMIN_SEED_PASSWORD:?set ADMIN_SEED_PASSWORD in .env}
     ports:
       - "5101:8080"
     depends_on:
@@ -124,8 +124,8 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: Host=events-db;Port=5432;Database=eventsdb;Username=postgres;Password=postgres
-      Jwt__Secret: local-docker-only-jwt-secret-change-in-production
+      ConnectionStrings__DefaultConnection: Host=events-db;Port=5432;Database=eventsdb;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      Jwt__Secret: ${JWT_SECRET:?set JWT_SECRET in .env}
       Jwt__Issuer: MiddleCsharp
       Jwt__Audience: MiddleCsharp.Client
       Kafka__BootstrapServers: kafka:29092
@@ -147,8 +147,8 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: Host=bookings-db;Port=5432;Database=bookingsdb;Username=postgres;Password=postgres
-      Jwt__Secret: local-docker-only-jwt-secret-change-in-production
+      ConnectionStrings__DefaultConnection: Host=bookings-db;Port=5432;Database=bookingsdb;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      Jwt__Secret: ${JWT_SECRET:?set JWT_SECRET in .env}
       Jwt__Issuer: MiddleCsharp
       Jwt__Audience: MiddleCsharp.Client
       Kafka__BootstrapServers: kafka:29092

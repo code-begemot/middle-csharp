@@ -1,7 +1,6 @@
 @users = http://localhost:5101
 @events = http://localhost:5102
 @bookings = http://localhost:5103
-@adminPassword = AdminSecret!2026
 @userLogin = alice
 @userPassword = secret123
 
@@ -33,7 +32,7 @@ Content-Type: application/json
 
 {
   "login": "admin",
-  "password": "{{adminPassword}}"
+  "password": "{{$dotenv ADMIN_SEED_PASSWORD}}"
 }
 
 ### Регистрация с role=Admin в теле: роль игнорируется, создаётся User
