@@ -5,6 +5,11 @@ using StackExchange.Redis;
 
 namespace MiddleCsharp.Events.Infrastructure.Caching;
 
+/// <summary>
+/// Best-effort Redis cache. StackExchange.Redis has no CancellationToken overloads for
+/// the commands used here, so tokens are checked before each call and an in-flight call
+/// is bounded by the client's AsyncTimeout instead of by cancellation.
+/// </summary>
 internal sealed class RedisCache : ICacheService
 {
     private static readonly JsonSerializerOptions SerializerOptions =

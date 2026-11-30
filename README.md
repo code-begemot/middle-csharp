@@ -294,7 +294,7 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 
 | Ключ | Назначение |
 |---|---|
-| `ConnectionStrings:DefaultConnection` | строка подключения к собственной БД сервиса |
+| `ConnectionStrings:DefaultConnection` | строка подключения к собственной БД сервиса; пароль задаётся через переменную окружения |
 | `Jwt:Secret`, `Jwt:Issuer`, `Jwt:Audience` | общие параметры JWT для всех трёх сервисов |
 | `Jwt:LifetimeMinutes` | время жизни токена (Users) |
 | `AdminSeed:Login`, `AdminSeed:Password` | сидинг администратора (Users) |
@@ -306,7 +306,7 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 | `BookingProcessing:PollingInterval`, `BookingProcessing:ProcessingDelay` | параметры фоновой обработки |
 | `Outbox:PollingInterval`, `Outbox:BatchSize` | параметры публикации transactional outbox |
 
-Локальные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. В Docker они переопределяются переменными окружения из `docker-compose.yml`, а те берут значения из `.env` (образец — `.env.example`): `JWT_SECRET`, `ADMIN_SEED_PASSWORD`, `POSTGRES_PASSWORD`. Реальные секреты в репозиторий не попадают.
+Локальные несекретные значения лежат в `appsettings.json` и `appsettings.Development.json` каждого сервиса. Строка подключения в `appsettings.json` содержит хост, порт, базу и пользователя, но не пароль: он передаётся только через `ConnectionStrings__DefaultConnection` (локальный запуск и design-time) либо через переменные `docker-compose.yml`, которые берут значения из `.env` (образец — `.env.example`): `JWT_SECRET`, `ADMIN_SEED_PASSWORD`, `POSTGRES_PASSWORD`. Реальные секреты в репозиторий не попадают.
 
 ### Локальный запуск без Docker для сервисов
 
@@ -314,11 +314,29 @@ docker compose logs events-service | grep -E "BookingConfirmed|BookingCancelled|
 # инфраструктура
 docker compose up -d users-db events-db bookings-db kafka zookeeper redis
 
+# пароль баз из .env должен быть доступен в текущем терминале
+set -a; . ./.env; set +a
+
 # три процесса в отдельных терминалах
 dotnet run --project src/Services/Users/MiddleCsharp.Users.Presentation
 dotnet run --project src/Services/Events/MiddleCsharp.Events.Presentation
 dotnet run --project src/Services/Bookings/MiddleCsharp.Bookings.Presentation
 ```
+
+В `appsettings.json` строка подключения хранится без пароля. Перед запуском каждого процесса задайте полную строку; порт и база у каждого сервиса свои:
+
+```bash
+# Users
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5433;Database=usersdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+
+# Events
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5434;Database=eventsdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+
+# Bookings
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5435;Database=bookingsdb;Username=postgres;Password=$POSTGRES_PASSWORD"
+```
+
+В PowerShell то же значение задаётся через `$env:ConnectionStrings__DefaultConnection = "..."`.
 
 Локальные порты: `5101`, `5102`, `5103`. Kafka доступна на `localhost:9092`, Redis — на `localhost:6379`. В Docker сервис Events получает `Redis__ConnectionString=redis:6379`.
 
@@ -388,7 +406,8 @@ docker compose exec redis redis-cli --scan --pattern 'event:*'
 - возможна гонка cache-aside: читатель, прочитавший старую строку до коммита, может записать её в кеш уже после инвалидации. Тогда устаревшее событие живёт не дольше `Cache:EventTtl`; ключи не версионируются, поэтому это осознанно принятый компромисс;
 - топ-10 может показывать удалённое или изменённое событие до истечения TTL;
 - при падении между коммитом БД и удалением ключа устаревшее событие живёт не дольше `Cache:EventTtl`;
-- кеш не переживает перезапуск Redis: после старта он пуст, данные прогреваются из БД.
+- кеш не переживает перезапуск Redis: после старта он пуст, данные прогреваются из БД;
+- `CancellationToken` проверяется перед обращением к Redis, но не передаётся в `StringGetAsync`/`StringSetAsync`/`KeyDeleteAsync`: в StackExchange.Redis нет перегрузок с токеном. Отмена во время уже начавшегося вызова не наблюдается, ожидание ограничено `AsyncTimeout` в 2 секунды.
 
 ## Миграции
 
@@ -416,6 +435,8 @@ dotnet ef migrations add <Name> \
 
 При старте каждый сервис применяет свои миграции через `MigrateAsync()`. `EnsureCreated()` не используется.
 
+Пароль в строке подключения не хранится, поэтому командам, которым нужно соединение с БД (например, `dotnet ef database update`), задайте `ConnectionStrings__DefaultConnection` с паролем. Для `dotnet ef migrations add` соединение не требуется.
+
 ## Тесты
 
 ```bash
@@ -427,7 +448,7 @@ dotnet test
 - `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth` (включая игнорирование `role` из регистрации), middleware ошибок;
 - `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, кеширование (попадание, промах, TTL, инвалидация при CRUD и Kafka-событиях, работа при недоступном Redis), идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected` (включая отмену до подтверждения и повторную публикацию отказа), HTTP-авторизация, `GET /events/top`, middleware ошибок;
 - `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок;
-- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`.
+- `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
@@ -464,7 +485,7 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **Redis-клиент — singleton.** `IConnectionMultiplexer` создаётся один раз и переиспользуется; `AbortOnConnectFail = false` позволяет сервису стартовать при недоступном Redis.
 - **Кеш деградирует молча для клиента.** Ошибки Redis логируются, но не превращаются в `500`: запрос обслуживает PostgreSQL.
 - **TTL и подключение — в конфигурации.** `Redis:ConnectionString`, `Cache:EventTtl`, `Cache:TopEventsTtl`; в Docker строка подключения переопределяется `Redis__ConnectionString=redis:6379`.
-- **Тесты с заглушками кеша и репозитория.** Проверены попадание, промах, TTL, инвалидация при CRUD и Kafka-сообщениях; сортировка топа дополнительно проверена на PostgreSQL. Отдельные тесты на закрытом порту проверяют, что `RedisCache` не бросает исключения, а сервис стартует и отвечает без Redis.
+- **Тесты с заглушками кеша и репозитория.** Проверены попадание, промах, TTL, инвалидация при CRUD и Kafka-сообщениях; сортировка топа дополнительно проверена на PostgreSQL. Отдельные тесты на закрытом порту проверяют, что `RedisCache` не бросает исключения, а сервис стартует и отвечает без Redis. Интеграционный тест на реальном Redis в Testcontainers проверяет запись, чтение, удаление и TTL ключей.
 
 ## Осознанно вне рамок
 
