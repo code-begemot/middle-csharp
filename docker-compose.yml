@@ -40,6 +40,18 @@ services:
       timeout: 10s
       retries: 30
 
+  redis:
+    image: redis:7.2-alpine
+    container_name: middle-csharp-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   users-db:
     image: postgres:17-alpine
     container_name: middle-csharp-users-db
@@ -130,12 +142,15 @@ services:
       Jwt__Audience: MiddleCsharp.Client
       Kafka__BootstrapServers: kafka:29092
       Kafka__ConsumerGroup: events-service
+      Redis__ConnectionString: redis:6379
     ports:
       - "5102:8080"
     depends_on:
       events-db:
         condition: service_healthy
       kafka:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   bookings-service:
