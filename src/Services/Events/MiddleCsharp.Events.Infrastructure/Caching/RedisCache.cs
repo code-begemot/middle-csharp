@@ -42,7 +42,7 @@ internal sealed class RedisCache : ICacheService
         {
             // Cache is best-effort: Redis failures must not fail the request. The caller
             // treats a null result as a cache miss and reads the database instead.
-            _logger.LogWarning(exception, "Cache read failed for key {CacheKey}", key);
+            LogFailure(exception, "read", key);
             return default;
         }
     }
@@ -66,7 +66,7 @@ internal sealed class RedisCache : ICacheService
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Cache write failed for key {CacheKey}", key);
+            LogFailure(exception, "write", key);
         }
     }
 
@@ -83,7 +83,25 @@ internal sealed class RedisCache : ICacheService
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Cache invalidation failed for key {CacheKey}", key);
+            LogFailure(exception, "invalidation", key);
         }
+    }
+
+    private void LogFailure(Exception exception, string operation, string key)
+    {
+        // Connectivity problems are expected while Redis is down or slow. One compact line
+        // is enough; a full stack trace per request would flood the log during an outage.
+        if (exception is RedisConnectionException or RedisTimeoutException)
+        {
+            _logger.LogWarning(
+                "Cache {Operation} failed for key {CacheKey}: {Reason}",
+                operation,
+                key,
+                exception.Message);
+
+            return;
+        }
+
+        _logger.LogWarning(exception, "Cache {Operation} failed for key {CacheKey}", operation, key);
     }
 }
