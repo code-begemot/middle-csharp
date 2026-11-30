@@ -27,6 +27,19 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     }
 
     [Fact]
+    public async Task GetTopEvents_Anonymous_ReturnsOkAndArray()
+    {
+        var response = await _client.GetAsync("/events/top");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+
+        var items = await response.Content.ReadFromJsonAsync<List<EventResponse>>();
+        Assert.NotNull(items);
+        Assert.True(items.Count <= 10);
+    }
+
+    [Fact]
     public async Task CreateEvent_WithoutToken_Returns401ProblemDetails()
     {
         var response = await CreateEventAsync(_client);

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MiddleCsharp.Contracts;
+using MiddleCsharp.Events.Application.Abstractions.Caching;
 using MiddleCsharp.Events.Application.Concurrency;
 using MiddleCsharp.Events.Application.Messaging;
 using MiddleCsharp.Events.Domain.Enums;
@@ -105,8 +106,24 @@ public sealed class BookingEventHandlerIntegrationTests : EventsRepositoryTestBa
             UnitOfWork,
             new SeatReservationLock(),
             _publisher,
+            new NullCacheService(),
             TimeProvider.System,
             NullLogger<BookingEventHandler>.Instance);
+
+    private sealed class NullCacheService : ICacheService
+    {
+        public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken = default) =>
+            Task.FromResult(default(T?));
+
+        public Task SetAsync<T>(
+            string key,
+            T value,
+            TimeSpan ttl,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
 
     private sealed class RecordingPublisher : IBookingRejectedPublisher
     {
