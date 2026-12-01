@@ -168,6 +168,24 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
         }));
     }
 
+    [Fact]
+    public async Task Metrics_AreExposedInPrometheusFormat()
+    {
+        // Arrange: one HTTP request so the server metrics contain a sample.
+        await _client.GetAsync("/swagger/v1/swagger.json");
+
+        // Act
+        var response = await _client.GetAsync("/metrics");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("text/plain", response.Content.Headers.ContentType?.MediaType);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("http_server_request_duration_seconds_count", body);
+        Assert.Contains("service_name=\"events-service\"", body);
+    }
+
     private static bool HasSecurity(JsonElement root, string path, string method) =>
         root.GetProperty("paths")
             .GetProperty(path)

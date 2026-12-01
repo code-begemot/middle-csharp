@@ -23,7 +23,9 @@ public sealed class UsersApplicationFactory : WebApplicationFactory<Program>
                 ["Jwt:Issuer"] = "MiddleCsharp",
                 ["Jwt:Audience"] = "MiddleCsharp.Client",
                 ["AdminSeed:Login"] = "admin",
-                ["AdminSeed:Password"] = "test-only-seed-password"
+                ["AdminSeed:Password"] = "test-only-seed-password",
+                // No Jaeger in unit tests; metrics and /metrics stay enabled.
+                ["Otlp:Endpoint"] = string.Empty
             });
         });
 
