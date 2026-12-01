@@ -31,6 +31,11 @@ Swagger:
 ## Структура решения
 
 ```text
+docker-compose.yml                       # сервисы, Prometheus, Jaeger, Grafana
+prometheus.yml                           # scrape-конфиг Prometheus
+grafana/
+  provisioning/                          # datasource Prometheus и provider дашбордов
+  dashboards/middle-csharp-observability.json
 src/
   Shared/
     MiddleCsharp.Contracts/              # BookingConfirmed, BookingCancelled, BookingRejected, имена топиков
@@ -205,7 +210,11 @@ docker compose down -v
 
 - **Трейсы.** Входящие HTTP-запросы (`AddAspNetCoreInstrumentation`), исходящие HTTP-запросы (`AddHttpClientInstrumentation`) и SQL-запросы EF Core (`AddEntityFrameworkCoreInstrumentation`). Экспорт — OTLP gRPC в Jaeger. Имена ресурсов: `users-service`, `events-service`, `bookings-service`. В SQL-спанах заполняется `db.statement`, поэтому запрос виден в Jaeger.
 - **Метрики.** ASP.NET Core (`http_server_request_duration_seconds`, `http_server_active_requests`, `http_server_request_duration_seconds_count`) и рантайм .NET (`dotnet_gc_*`, `dotnet_thread_pool_*`, `dotnet_process_*`). Экспорт — Prometheus по `/metrics`; атрибут ресурса `service.name` добавлен как label `service_name`.
-- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`; обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал.
+- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`; обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал. Пример строки:
+
+  ```json
+  {"@t":"2026-12-01T10:15:30.1234567Z","@l":"Information","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":12.3456,"service_name":"events-service"}
+  ```
 
 ### Запуск и проверка
 
@@ -215,7 +224,9 @@ docker compose down -v
 docker compose up --build -d
 ```
 
-Grafana настраивается через provisioning, без ручных кликов: datasource Prometheus (`http://prometheus:9090`) и дашборд `Middle C# — Service Observability` из `grafana/dashboards/middle-csharp-observability.json`. Файлы провижининга лежат в `grafana/provisioning/`.
+Grafana настраивается через provisioning, без ручных кликов: datasource Prometheus (`http://prometheus:9090`) и дашборд `Middle C# — Service Observability` из `grafana/dashboards/middle-csharp-observability.json`. Файлы провижининга лежат в `grafana/provisioning/`. Дашборд лежит в папке `Middle C#`.
+
+После `docker compose up` Prometheus первые 15–30 секунд может показывать цели `DOWN`: сервисы применяют миграции и подключаются к Kafka и Redis. Дождитесь следующего скрейпа или обновите страницу Targets.
 
 Проверка:
 
@@ -521,6 +532,8 @@ dotnet test
 - `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок, `/metrics`;
 - `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
+Тесты `/metrics` проверяют не только заголовок и статус: в теле есть `http_server_request_duration_seconds_count`, `http_server_active_requests`, `dotnet_thread_pool_thread_count` и label `service_name` с именем сервиса. Эти же метрики используют панели дашборда, поэтому переименование или отключение инструментации заметит `dotnet test`.
+
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
 ```bash
@@ -564,9 +577,12 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **OTLP gRPC, а не HTTP.** Приложение отправляет трейсы на `http://jaeger:4317`; Jaeger all-in-one принимает OTLP при `COLLECTOR_OTLP_ENABLED=true`. Для локального запуска используется `http://localhost:4317`.
 - **Имя сервиса задаётся в коде.** `AddService("users-service")` и аналогичные вызовы дают стабильные имена в Jaeger и `service_name` в Prometheus независимо от имени сборки.
 - **EF Core instrumentation — beta-пакет.** Стабильной версии нет; выбран `1.21.0-beta.2`, совместимый с OpenTelemetry 1.21.0. Через `EnrichWithIDbCommand` в спаны добавлен `db.statement`, поэтому SQL виден в Jaeger.
+- **Prometheus exporter — тоже beta-пакет.** Стабильной версии `OpenTelemetry.Exporter.Prometheus.AspNetCore` нет; выбран `1.21.0-beta.1`, совместимый с остальными пакетами 1.21.0.
 - **Prometheus получает `service_name` как label.** Новые версии экспортёра не копируют resource-атрибуты в метки; `ResourceConstantLabels` включает только `service.name`, чтобы не раздувать кардинальность.
 - **Serilog заменяет стандартный консольный логгер.** `CompactJsonFormatter` выбран по заданию; `ReadFrom.Configuration` оставляет уровни в `appsettings.json`, а `Enrich.WithProperty("service_name", ...)` добавляет источник в каждую строку.
 - **Запросы к `/metrics` не попадают в request-логи.** `GetLevel` возвращает `Debug` для этого пути; метрики скрейпа всё равно видны в Prometheus, но журнал не разрастается.
+- **Скрейпы `/metrics` не попадают в HTTP-метрики.** `MapPrometheusScrapingEndpoint().DisableHttpMetrics()`: иначе каждый скрейп раз в 15 секунд добавлял бы запрос в RPS, error rate и латентность, которые показывает дашборд.
+- **Уровни логирования задаёт только Serilog.** Секция `Logging` из `appsettings.json` удалена: при `UseSerilog` она продолжала фильтровать события и дублировала `Serilog:MinimumLevel`.
 - **Grafana провижинится файлами.** Datasource и dashboard описаны в `grafana/provisioning`; JSON дашборда лежит в репозитории.
 - **OTLP-экспорт отключается в тестах.** Тестовые фабрики подставляют пустой `Otlp:Endpoint`; иначе каждый хост пытался бы подключиться к Jaeger. `/metrics` и метрики при этом остаются включены, поэтому эндпоинт покрыт HTTP-тестами.
 - **Prometheus скрейпит внутренний порт 8080.** Наружу сервисы опубликованы на `5101–5103`, но внутри compose-сети Prometheus обращается к `*-service:8080`.
