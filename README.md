@@ -41,6 +41,7 @@ grafana/
 src/
   Shared/
     MiddleCsharp.Contracts/              # BookingConfirmed, BookingCancelled, BookingRejected, имена топиков
+    MiddleCsharp.Observability/          # Serilog, OpenTelemetry, /metrics и request-логи для всех сервисов
   Services/
     Users/
       MiddleCsharp.Users.Domain/
@@ -197,7 +198,7 @@ docker compose down -v
 
 ## Наблюдаемость
 
-В каждом сервисе подключены OpenTelemetry SDK и Serilog. В `docker-compose.yml` добавлены Prometheus, Jaeger и Grafana.
+В каждом сервисе подключены OpenTelemetry SDK и Serilog, а конфигурация вынесена в общий проект `src/Shared/MiddleCsharp.Observability`. В `docker-compose.yml` добавлены Prometheus, Jaeger и Grafana.
 
 | Инструмент | Назначение | Адрес и доступ |
 |---|---|---|
@@ -215,7 +216,7 @@ docker compose down -v
 - **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@mt` (сообщение), `@r` (отформатированные значения шаблона), `SourceContext` и `service_name`. Поле `@l` пишется только для уровней кроме `Information`, поэтому у обычного request-лога его нет. HTTP-запросы логируются через `UseSerilogRequestLogging`, который получает логгер текущего хоста из DI; `Enrich.FromLogContext` добавляет `RequestId` и `ConnectionId` из scope ASP.NET Core, а `CompactJsonFormatter` — `@tr` и `@sp` при активном трейсе. По `@tr`/`@sp` строка журнала ищется в Jaeger, по `RequestId` — в журнале. Обращения к `/metrics` выводятся на уровне `Debug` и отфильтровываются минимальным уровнем `Information`, поэтому не засоряют журнал. Пример реальной строки:
 
   ```json
-  {"@t":"2026-12-01T18:26:20.1503187Z","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","@r":["1323.4758"],"@tr":"62fa7bd34a6a8f9d04bf4202b5ecfd58","@sp":"194e4b25dce2660e","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":1323.475823,"SourceContext":"Serilog.AspNetCore.RequestLoggingMiddleware","RequestId":"0HNQFR29C6CJ7:00000001","ConnectionId":"0HNQFR29C6CJ7","service_name":"events-service"}
+  {"@t":"2026-12-01T18:53:52.8420111Z","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","@r":["567.1468"],"@tr":"0816d8f06c52fabf2b0afe80b2a51707","@sp":"07d9d1ba7662da6e","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":567.146758,"SourceContext":"Serilog.AspNetCore.RequestLoggingMiddleware","RequestId":"0HNQFRHM5JA1A:00000001","ConnectionId":"0HNQFRHM5JA1A","service_name":"events-service"}
   ```
 
 ### Запуск и проверка
@@ -575,7 +576,7 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 
 ## Принятые решения одиннадцатого спринта
 
-- **OpenTelemetry регистрируется в Presentation каждого сервиса.** Пакеты и composition root остаются рядом с остальными HTTP-слоями; общий проект не вводился, как и для JWT, Problem Details и Swagger.
+- **Наблюдаемость вынесена в `src/Shared/MiddleCsharp.Observability`.** Конфигурация Serilog, OpenTelemetry, `/metrics` и request-логов была побайтово одинаковой в трёх сервисах, поэтому теперь живёт в одном месте: Presentation оставляет только вызов `AddServiceObservability("events-service")`, а версии пакетов OTel и Serilog заданы один раз. JWT, Problem Details и Swagger по-прежнему дублируются осознанно: у сервисов разные схемы и правила.
 - **OTLP gRPC, а не HTTP.** Приложение отправляет трейсы на `http://jaeger:4317`; Jaeger all-in-one принимает OTLP при `COLLECTOR_OTLP_ENABLED=true`. Для локального запуска используется `http://localhost:4317`.
 - **Имя сервиса задаётся в коде.** `AddService("users-service")` и аналогичные вызовы дают стабильные имена в Jaeger и `service_name` в Prometheus независимо от имени сборки.
 - **EF Core instrumentation — beta-пакет.** Стабильной версии нет; выбран `1.21.0-beta.2`, совместимый с OpenTelemetry 1.21.0. Через `EnrichWithIDbCommand` в спаны добавлен `db.statement`, поэтому SQL виден в Jaeger.
