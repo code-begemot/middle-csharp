@@ -172,7 +172,7 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
     public async Task Metrics_AreExposedInPrometheusFormat()
     {
         // Arrange: one HTTP request so the server metrics contain a sample, and one
-        // collection so the runtime publishes the "last collection" gauges.
+        // forced collection so the runtime publishes the "last collection" gauges.
         await _client.GetAsync("/swagger/v1/swagger.json");
         GC.Collect();
 
@@ -192,8 +192,18 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
         Assert.Contains("http_response_status_code", body);
         Assert.Contains("dotnet_gc_last_collection_heap_size_bytes", body);
         Assert.Contains("dotnet_thread_pool_thread_count", body);
-        Assert.Contains("service_name=\"events-service\"", body);
+        Assert.True(
+            HasMetricWithLabel(
+                body,
+                "http_server_request_duration_seconds_count",
+                "service_name=\"events-service\""),
+            "http_server_request_duration_seconds_count must carry the service_name label.");
     }
+
+    private static bool HasMetricWithLabel(string body, string metricName, string label) =>
+        body.Split('\n').Any(line =>
+            line.StartsWith(metricName + "{", StringComparison.Ordinal) &&
+            line.Contains(label, StringComparison.Ordinal));
 
     private static bool HasSecurity(JsonElement root, string path, string method) =>
         root.GetProperty("paths")

@@ -21,6 +21,8 @@ internal static class ServiceObservabilityExtensions
                 .WriteTo.Console(new CompactJsonFormatter()),
             // Several test hosts share one process; keeping the static Log.Logger
             // out of it prevents one host from closing the logger of another.
+            // Request logging resolves the host logger from DI instead, so it is
+            // not muted by this flag (see UseServiceObservability below).
             preserveStaticLogger: true);
 
         var otlpEndpoint = ParseEndpoint(builder.Configuration["Otlp:Endpoint"]);
@@ -69,6 +71,11 @@ internal static class ServiceObservabilityExtensions
     {
         app.UseSerilogRequestLogging(options =>
         {
+            // UseSerilogRequestLogging falls back to Serilog's static Log.Logger,
+            // which stays silent with preserveStaticLogger. Take the per-host
+            // logger from DI so request completion events reach its sinks.
+            options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+
             options.GetLevel = (httpContext, _, _) =>
                 httpContext.Request.Path == "/metrics"
                     ? LogEventLevel.Debug
