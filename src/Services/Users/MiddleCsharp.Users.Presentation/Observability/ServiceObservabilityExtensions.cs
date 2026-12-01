@@ -19,6 +19,8 @@ internal static class ServiceObservabilityExtensions
                 .Enrich.FromLogContext()
                 .Enrich.WithProperty("service_name", serviceName)
                 .WriteTo.Console(new CompactJsonFormatter()),
+            // Several test hosts share one process; keeping the static Log.Logger
+            // out of it prevents one host from closing the logger of another.
             preserveStaticLogger: true);
 
         var otlpEndpoint = ParseEndpoint(builder.Configuration["Otlp:Endpoint"]);
