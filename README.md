@@ -1,5 +1,7 @@
 # Middle C# — Events & Bookings Microservices
 
+Репозиторий: <https://github.com/code-begemot/middle-csharp>.
+
 Учебный проект: монолит разделён на три независимых сервиса, каждый со своей базой PostgreSQL. Сервисы общаются только через Apache Kafka, прямых HTTP-вызовов между ними нет. JWT-токен выдаёт сервис Users, а Events и Bookings проверяют его по общим секрету, издателю и аудитории. Сервис Events кеширует событие по идентификатору и топ-10 популярных событий в Redis. Для наблюдаемости подключены OpenTelemetry, Prometheus, Jaeger, Grafana и Serilog.
 
 ## Состав системы
@@ -209,11 +211,11 @@ docker compose down -v
 ### Что собирается
 
 - **Трейсы.** Входящие HTTP-запросы (`AddAspNetCoreInstrumentation`), исходящие HTTP-запросы (`AddHttpClientInstrumentation`) и SQL-запросы EF Core (`AddEntityFrameworkCoreInstrumentation`). Экспорт — OTLP gRPC в Jaeger. Имена ресурсов: `users-service`, `events-service`, `bookings-service`. В SQL-спанах заполняется `db.statement`, поэтому запрос виден в Jaeger.
-- **Метрики.** ASP.NET Core (`http_server_request_duration_seconds`, `http_server_active_requests`, `http_server_request_duration_seconds_count`) и рантайм .NET (`dotnet_gc_*`, `dotnet_thread_pool_*`, `dotnet_process_*`). Экспорт — Prometheus по `/metrics`; атрибут ресурса `service.name` добавлен как label `service_name`.
-- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`; обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал. Пример строки:
+- **Метрики.** ASP.NET Core: гистограмма `http_server_request_duration_seconds` (в Prometheus это серии `_bucket`, `_sum` и `_count`; отдельной серии с именем без суффикса нет), `http_server_active_requests` и label `http_response_status_code` на метриках запросов. Рантайм .NET: `dotnet_gc_last_collection_heap_size_bytes`, `dotnet_thread_pool_thread_count` и остальные `dotnet_*`. Экспорт — Prometheus по `/metrics`; атрибут ресурса `service.name` добавлен как label `service_name`.
+- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`, который добавляет `RequestId`, а при активном трейсе — `TraceId` и `SpanId`: по ним строка журнала ищется в Jaeger. Обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал. Пример строки:
 
   ```json
-  {"@t":"2026-12-01T10:15:30.1234567Z","@l":"Information","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":12.3456,"service_name":"events-service"}
+  {"@t":"2026-12-01T10:15:30.1234567Z","@l":"Information","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":12.3456,"RequestId":"0HN7A1B2C3D4E:00000002","TraceId":"0af7651916cd43dd8448eb211c80319c","SpanId":"b7ad6b7169203331","service_name":"events-service"}
   ```
 
 ### Запуск и проверка
@@ -224,7 +226,7 @@ docker compose down -v
 docker compose up --build -d
 ```
 
-Grafana настраивается через provisioning, без ручных кликов: datasource Prometheus (`http://prometheus:9090`) и дашборд `Middle C# — Service Observability` из `grafana/dashboards/middle-csharp-observability.json`. Файлы провижининга лежат в `grafana/provisioning/`. Дашборд лежит в папке `Middle C#`.
+Grafana настраивается через provisioning, без ручных кликов: datasource Prometheus (`http://prometheus:9090`) и дашборд `Middle C# — Service Observability` из `grafana/dashboards/middle-csharp-observability.json`. Файлы провижининга лежат в `grafana/provisioning/`. Дашборд лежит в папке `Middle C#`; `allowUiUpdates` выключен, поэтому в UI он только для чтения — источник истины это JSON в репозитории.
 
 После `docker compose up` Prometheus первые 15–30 секунд может показывать цели `DOWN`: сервисы применяют миграции и подключаются к Kafka и Redis. Дождитесь следующего скрейпа или обновите страницу Targets.
 
@@ -532,7 +534,7 @@ dotnet test
 - `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок, `/metrics`;
 - `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
-Тесты `/metrics` проверяют не только заголовок и статус: в теле есть `http_server_request_duration_seconds_count`, `http_server_active_requests`, `dotnet_thread_pool_thread_count` и label `service_name` с именем сервиса. Эти же метрики используют панели дашборда, поэтому переименование или отключение инструментации заметит `dotnet test`.
+Тесты `/metrics` проверяют не только заголовок и статус: в теле есть `http_server_request_duration_seconds_count`, `http_server_request_duration_seconds_bucket`, `http_server_active_requests`, label `http_response_status_code`, `dotnet_gc_last_collection_heap_size_bytes`, `dotnet_thread_pool_thread_count` и label `service_name` с именем сервиса. Это ровно те имена, на которые опираются запросы панелей дашборда, поэтому переименование инструмента или потеря метки уронят `dotnet test`, а не оставят панель пустой.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
@@ -580,6 +582,7 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **Prometheus exporter — тоже beta-пакет.** Стабильной версии `OpenTelemetry.Exporter.Prometheus.AspNetCore` нет; выбран `1.21.0-beta.1`, совместимый с остальными пакетами 1.21.0.
 - **Prometheus получает `service_name` как label.** Новые версии экспортёра не копируют resource-атрибуты в метки; `ResourceConstantLabels` включает только `service.name`, чтобы не раздувать кардинальность.
 - **Serilog заменяет стандартный консольный логгер.** `CompactJsonFormatter` выбран по заданию; `ReadFrom.Configuration` оставляет уровни в `appsettings.json`, а `Enrich.WithProperty("service_name", ...)` добавляет источник в каждую строку.
+- **Статический `Log.Logger` намеренно не перехватывается.** `preserveStaticLogger: true`: тесты поднимают несколько хостов в одном процессе, и закрытие общего статического логгера при остановке одного хоста ломало бы журнал остальных.
 - **Запросы к `/metrics` не попадают в request-логи.** `GetLevel` возвращает `Debug` для этого пути; метрики скрейпа всё равно видны в Prometheus, но журнал не разрастается.
 - **Скрейпы `/metrics` не попадают в HTTP-метрики.** `MapPrometheusScrapingEndpoint().DisableHttpMetrics()`: иначе каждый скрейп раз в 15 секунд добавлял бы запрос в RPS, error rate и латентность, которые показывает дашборд.
 - **Уровни логирования задаёт только Serilog.** Секция `Logging` из `appsettings.json` удалена: при `UseSerilog` она продолжала фильтровать события и дублировала `Serilog:MinimumLevel`.
@@ -589,7 +592,7 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 
 ## Осознанно вне рамок
 
-- централизованный сбор логов (Loki/ELK) и корреляция логов с трейсами по trace id;
+- централизованный сбор и поиск логов (Loki/ELK): `TraceId` в JSON уже есть, но общей системы, где по нему ищут между сервисами, нет;
 - alerting, SLO и дежурные уведомления;
 - sampling, tail-based sampling и ограничение объёма трейсов;
 - отдельная инструментация Kafka, Redis и Kestrel;

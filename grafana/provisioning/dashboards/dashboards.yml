@@ -7,7 +7,9 @@ providers:
     type: file
     disableDeletion: false
     updateIntervalSeconds: 10
-    allowUiUpdates: true
+    # Dashboards are provisioned from this repository: allowUiUpdates is off so an
+    # edit in the UI cannot silently diverge from the JSON that is committed.
+    allowUiUpdates: false
     options:
       path: /var/lib/grafana/dashboards
       foldersFromFilesStructure: false
