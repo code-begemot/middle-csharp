@@ -130,10 +130,10 @@ public sealed class UsersHttpTests : IClassFixture<UsersApplicationFactory>
     [Fact]
     public async Task Metrics_AreExposedInPrometheusFormat()
     {
-        // Arrange: one HTTP request so the server metrics contain a sample, and one
-        // forced collection so the runtime publishes the "last collection" gauges.
+        // Arrange: one HTTP request so the server metrics contain a sample, and a
+        // blocking collection so the runtime publishes the "last collection" gauges.
         await _client.GetAsync("/swagger/v1/swagger.json");
-        GC.Collect();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
 
         // Act
         var response = await _client.GetAsync("/metrics");
