@@ -1,6 +1,6 @@
 # Middle C# — Events & Bookings Microservices
 
-Учебный проект десятого спринта: монолит разделён на три независимых сервиса, каждый со своей базой PostgreSQL. Сервисы общаются только через Apache Kafka, прямых HTTP-вызовов между ними нет. JWT-токен выдаёт сервис Users, а Events и Bookings проверяют его по общим секрету, издателю и аудитории. Сервис Events кеширует событие по идентификатору и топ-10 популярных событий в Redis.
+Учебный проект: монолит разделён на три независимых сервиса, каждый со своей базой PostgreSQL. Сервисы общаются только через Apache Kafka, прямых HTTP-вызовов между ними нет. JWT-токен выдаёт сервис Users, а Events и Bookings проверяют его по общим секрету, издателю и аудитории. Сервис Events кеширует событие по идентификатору и топ-10 популярных событий в Redis. Для наблюдаемости подключены OpenTelemetry, Prometheus, Jaeger, Grafana и Serilog.
 
 ## Состав системы
 
@@ -12,12 +12,21 @@
 | `zookeeper` | координация Kafka | `2181` | — |
 | `kafka` | брокер сообщений | `9092` | — |
 | `redis` | кеш событий и топа-10 сервиса Events | `6379` | — |
+| `prometheus` | сбор метрик `/metrics` трёх сервисов | `9090` | — |
+| `jaeger` | приём OTLP-трейсов и UI; OTLP gRPC на `4317` | `16686` | — |
+| `grafana` | дашборд поверх Prometheus | `3000` | — |
 
 Swagger:
 
 - Users: `http://localhost:5101/swagger`
 - Events: `http://localhost:5102/swagger`
 - Bookings: `http://localhost:5103/swagger`
+
+Метрики сервисов:
+
+- Users: `http://localhost:5101/metrics`
+- Events: `http://localhost:5102/metrics`
+- Bookings: `http://localhost:5103/metrics`
 
 ## Структура решения
 
@@ -161,7 +170,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Поднимаются Zookeeper, Kafka, три PostgreSQL, три сервиса. Kafka и базы имеют healthcheck, сервисы ждут готовности своих зависимостей.
+Поднимаются Zookeeper, Kafka, три PostgreSQL, три сервиса, а также Prometheus, Jaeger и Grafana. Kafka и базы имеют healthcheck, сервисы ждут готовности своих зависимостей.
 
 Проверить, что всё поднялось:
 
@@ -178,6 +187,68 @@ curl -s http://localhost:5103/swagger/v1/swagger.json > /dev/null
 docker compose down
 docker compose down -v
 ```
+
+## Наблюдаемость
+
+В каждом сервисе подключены OpenTelemetry SDK и Serilog. В `docker-compose.yml` добавлены Prometheus, Jaeger и Grafana.
+
+| Инструмент | Назначение | Адрес и доступ |
+|---|---|---|
+| Prometheus | сбор метрик `/metrics` трёх сервисов | `http://localhost:9090` |
+| Jaeger | приём OTLP-трейсов, поиск и просмотр трейсов | `http://localhost:16686`; OTLP gRPC `localhost:4317` |
+| Grafana | дашборд по метрикам Prometheus | `http://localhost:3000`, логин `admin`, пароль `admin` (или `GRAFANA_ADMIN_PASSWORD` из `.env`) |
+| Prometheus метрики Users | Prometheus text format | `http://localhost:5101/metrics` |
+| Prometheus метрики Events | Prometheus text format | `http://localhost:5102/metrics` |
+| Prometheus метрики Bookings | Prometheus text format | `http://localhost:5103/metrics` |
+
+### Что собирается
+
+- **Трейсы.** Входящие HTTP-запросы (`AddAspNetCoreInstrumentation`), исходящие HTTP-запросы (`AddHttpClientInstrumentation`) и SQL-запросы EF Core (`AddEntityFrameworkCoreInstrumentation`). Экспорт — OTLP gRPC в Jaeger. Имена ресурсов: `users-service`, `events-service`, `bookings-service`. В SQL-спанах заполняется `db.statement`, поэтому запрос виден в Jaeger.
+- **Метрики.** ASP.NET Core (`http_server_request_duration_seconds`, `http_server_active_requests`, `http_server_request_duration_seconds_count`) и рантайм .NET (`dotnet_gc_*`, `dotnet_thread_pool_*`, `dotnet_process_*`). Экспорт — Prometheus по `/metrics`; атрибут ресурса `service.name` добавлен как label `service_name`.
+- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`; обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал.
+
+### Запуск и проверка
+
+Стек мониторинга поднимается вместе с сервисами:
+
+```bash
+docker compose up --build -d
+```
+
+Grafana настраивается через provisioning, без ручных кликов: datasource Prometheus (`http://prometheus:9090`) и дашборд `Middle C# — Service Observability` из `grafana/dashboards/middle-csharp-observability.json`. Файлы провижининга лежат в `grafana/provisioning/`.
+
+Проверка:
+
+```bash
+# Метрики сервиса в формате Prometheus
+curl -s http://localhost:5102/metrics | grep -E '^http_server_(request_duration_seconds_count|active_requests)'
+
+# Все три job в Prometheus должны быть UP
+curl -s http://localhost:9090/api/v1/targets \
+  | jq '.data.activeTargets[] | {job: .labels.job, health}'
+
+# Список сервисов в Jaeger
+curl -s http://localhost:16686/api/services | jq
+
+# Трейсы Events с HTTP- и SQL-спанами
+curl -s "http://localhost:16686/api/traces?service=events-service&limit=20&lookback=1h" \
+  | jq '.data[].spans[] | {operationName, tags}'
+
+# Логи: каждая строка — JSON
+docker compose logs events-service --tail 5
+```
+
+Дашборд содержит throughput (RPS), latency p50/p95/p99, error rate 5xx, active requests, распределение запросов по статус-кодам и метрики рантайма .NET (GC heap, thread pool). Переменная `Service` фильтрует панели по одному сервису.
+
+Для локального `dotnet run` поднимите только Jaeger:
+
+```bash
+docker compose up -d jaeger
+```
+
+`Otlp:Endpoint` в `appsettings.json` указывает на `http://localhost:4317`. В Docker он переопределяется переменной `Otlp__Endpoint=http://jaeger:4317`.
+
+`/metrics` намеренно открыт без JWT, как и Swagger: это локальный учебный стенд. В продакшене эндпоинт закрывают сетевой политикой или выносят на отдельный порт.
 
 ## Сквозной сценарий
 
@@ -445,9 +516,9 @@ dotnet test
 ```
 
 - `MiddleCsharp.Contracts.Tests` — константы топиков и JSON round-trip контрактов;
-- `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth` (включая игнорирование `role` из регистрации), middleware ошибок;
-- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, кеширование (попадание, промах, TTL, инвалидация при CRUD и Kafka-событиях, работа при недоступном Redis), идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected` (включая отмену до подтверждения и повторную публикацию отказа), HTTP-авторизация, `GET /events/top`, middleware ошибок;
-- `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок;
+- `MiddleCsharp.Users.Tests` — домен, сервис пользователей, PBKDF2, JWT, сидинг, HTTP-края `/auth` (включая игнорирование `role` из регистрации), middleware ошибок, `/metrics` в Prometheus-формате;
+- `MiddleCsharp.Events.Tests` — домен события, CRUD/фильтры/пагинация, кеширование (попадание, промах, TTL, инвалидация при CRUD и Kafka-событиях, работа при недоступном Redis), идемпотентный handler `BookingConfirmed`/`BookingCancelled`/`BookingRejected` (включая отмену до подтверждения и повторную публикацию отказа), HTTP-авторизация, `GET /events/top`, middleware ошибок, `/metrics`;
+- `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок, `/metrics`;
 - `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
@@ -487,8 +558,27 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **TTL и подключение — в конфигурации.** `Redis:ConnectionString`, `Cache:EventTtl`, `Cache:TopEventsTtl`; в Docker строка подключения переопределяется `Redis__ConnectionString=redis:6379`.
 - **Тесты с заглушками кеша и репозитория.** Проверены попадание, промах, TTL, инвалидация при CRUD и Kafka-сообщениях; сортировка топа дополнительно проверена на PostgreSQL. Отдельные тесты на закрытом порту проверяют, что `RedisCache` не бросает исключения, а сервис стартует и отвечает без Redis. Интеграционный тест на реальном Redis в Testcontainers проверяет запись, чтение, удаление и TTL ключей.
 
+## Принятые решения одиннадцатого спринта
+
+- **OpenTelemetry регистрируется в Presentation каждого сервиса.** Пакеты и composition root остаются рядом с остальными HTTP-слоями; общий проект не вводился, как и для JWT, Problem Details и Swagger.
+- **OTLP gRPC, а не HTTP.** Приложение отправляет трейсы на `http://jaeger:4317`; Jaeger all-in-one принимает OTLP при `COLLECTOR_OTLP_ENABLED=true`. Для локального запуска используется `http://localhost:4317`.
+- **Имя сервиса задаётся в коде.** `AddService("users-service")` и аналогичные вызовы дают стабильные имена в Jaeger и `service_name` в Prometheus независимо от имени сборки.
+- **EF Core instrumentation — beta-пакет.** Стабильной версии нет; выбран `1.21.0-beta.2`, совместимый с OpenTelemetry 1.21.0. Через `EnrichWithIDbCommand` в спаны добавлен `db.statement`, поэтому SQL виден в Jaeger.
+- **Prometheus получает `service_name` как label.** Новые версии экспортёра не копируют resource-атрибуты в метки; `ResourceConstantLabels` включает только `service.name`, чтобы не раздувать кардинальность.
+- **Serilog заменяет стандартный консольный логгер.** `CompactJsonFormatter` выбран по заданию; `ReadFrom.Configuration` оставляет уровни в `appsettings.json`, а `Enrich.WithProperty("service_name", ...)` добавляет источник в каждую строку.
+- **Запросы к `/metrics` не попадают в request-логи.** `GetLevel` возвращает `Debug` для этого пути; метрики скрейпа всё равно видны в Prometheus, но журнал не разрастается.
+- **Grafana провижинится файлами.** Datasource и dashboard описаны в `grafana/provisioning`; JSON дашборда лежит в репозитории.
+- **OTLP-экспорт отключается в тестах.** Тестовые фабрики подставляют пустой `Otlp:Endpoint`; иначе каждый хост пытался бы подключиться к Jaeger. `/metrics` и метрики при этом остаются включены, поэтому эндпоинт покрыт HTTP-тестами.
+- **Prometheus скрейпит внутренний порт 8080.** Наружу сервисы опубликованы на `5101–5103`, но внутри compose-сети Prometheus обращается к `*-service:8080`.
+
 ## Осознанно вне рамок
 
+- централизованный сбор логов (Loki/ELK) и корреляция логов с трейсами по trace id;
+- alerting, SLO и дежурные уведомления;
+- sampling, tail-based sampling и ограничение объёма трейсов;
+- отдельная инструментация Kafka, Redis и Kestrel;
+- аутентификация и network policy для `/metrics`;
+- HA и долговременное хранение Prometheus/Jaeger;
 - cache stampede и координация одновременных промахов;
 - инвалидация топа-10 при изменениях событий и бронированиях: ключ живёт по TTL;
 - ровно-однократная доставка: outbox даёт at-least-once, дубли отсекаются идемпотентными consumer-ами;
