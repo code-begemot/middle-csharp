@@ -6,8 +6,11 @@ using MiddleCsharp.Users.Application;
 using MiddleCsharp.Users.Infrastructure;
 using MiddleCsharp.Users.Presentation.Filters;
 using MiddleCsharp.Users.Presentation.Middleware;
+using MiddleCsharp.Users.Presentation.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceObservability("users-service");
 
 var problemJsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {
@@ -73,6 +76,7 @@ var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
 await app.Services.SeedAdminAsync();
 
+app.UseServiceObservability();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages();
 

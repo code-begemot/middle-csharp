@@ -1,0 +1,83 @@
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using Serilog;
+using Serilog.Events;
+using Serilog.Formatting.Compact;
+
+namespace MiddleCsharp.Users.Presentation.Observability;
+
+internal static class ServiceObservabilityExtensions
+{
+    public static WebApplicationBuilder AddServiceObservability(
+        this WebApplicationBuilder builder,
+        string serviceName)
+    {
+        builder.Host.UseSerilog(
+            (context, loggerConfiguration) => loggerConfiguration
+                .ReadFrom.Configuration(context.Configuration)
+                .Enrich.FromLogContext()
+                .Enrich.WithProperty("service_name", serviceName)
+                .WriteTo.Console(new CompactJsonFormatter()),
+            preserveStaticLogger: true);
+
+        var otlpEndpoint = ParseEndpoint(builder.Configuration["Otlp:Endpoint"]);
+
+        builder.Services
+            .AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddService(serviceName))
+            .WithTracing(tracing =>
+            {
+                tracing
+                    .AddAspNetCoreInstrumentation()
+                    .AddHttpClientInstrumentation()
+                    .AddEntityFrameworkCoreInstrumentation(options =>
+                    {
+                        // The instrumentation sanitizes the SQL it emits; keep the raw
+                        // statement in Jaeger so SQL spans are easy to recognize.
+                        options.EnrichWithIDbCommand = (activity, command) =>
+                        {
+                            activity.SetTag("db.statement", command.CommandText);
+
+                            var sql = command.CommandText.ReplaceLineEndings(" ").Trim();
+                            activity.DisplayName = sql.Length <= 120 ? sql : sql[..120];
+                        };
+                    });
+
+                if (otlpEndpoint is not null)
+                {
+                    tracing.AddOtlpExporter(options => options.Endpoint = otlpEndpoint!);
+                }
+            })
+            .WithMetrics(metrics => metrics
+                .AddAspNetCoreInstrumentation()
+                .AddRuntimeInstrumentation()
+                .AddPrometheusExporter(options =>
+                {
+                    // Recent exporter versions do not copy resource attributes into
+                    // metric labels by default. The Grafana dashboard groups by
+                    // service_name, so it must be present on every metric.
+                    options.ResourceConstantLabels = key => key == "service.name";
+                }));
+
+        return builder;
+    }
+
+    public static WebApplication UseServiceObservability(this WebApplication app)
+    {
+        app.UseSerilogRequestLogging(options =>
+        {
+            options.GetLevel = (httpContext, _, _) =>
+                httpContext.Request.Path == "/metrics"
+                    ? LogEventLevel.Debug
+                    : LogEventLevel.Information;
+        });
+
+        app.MapPrometheusScrapingEndpoint();
+
+        return app;
+    }
+
+    private static Uri? ParseEndpoint(string? endpoint) =>
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ? uri : null;
+}
