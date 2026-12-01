@@ -183,6 +183,9 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("http_server_request_duration_seconds_count", body);
+        // The Grafana dashboard also relies on these series.
+        Assert.Contains("http_server_active_requests", body);
+        Assert.Contains("dotnet_thread_pool_thread_count", body);
         Assert.Contains("service_name=\"events-service\"", body);
     }
 
