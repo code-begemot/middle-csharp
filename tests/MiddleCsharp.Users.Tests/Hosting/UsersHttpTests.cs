@@ -130,8 +130,10 @@ public sealed class UsersHttpTests : IClassFixture<UsersApplicationFactory>
     [Fact]
     public async Task Metrics_AreExposedInPrometheusFormat()
     {
-        // Arrange: one HTTP request so the server metrics contain a sample.
+        // Arrange: one HTTP request so the server metrics contain a sample, and one
+        // collection so the runtime publishes the "last collection" gauges.
         await _client.GetAsync("/swagger/v1/swagger.json");
+        GC.Collect();
 
         // Act
         var response = await _client.GetAsync("/metrics");
@@ -141,9 +143,13 @@ public sealed class UsersHttpTests : IClassFixture<UsersApplicationFactory>
         Assert.StartsWith("text/plain", response.Content.Headers.ContentType?.MediaType);
 
         var body = await response.Content.ReadAsStringAsync();
+        // Every name below backs a Grafana dashboard query, so renaming an
+        // instrument or dropping a label must fail this test.
         Assert.Contains("http_server_request_duration_seconds_count", body);
-        // The Grafana dashboard also relies on these series.
+        Assert.Contains("http_server_request_duration_seconds_bucket", body);
         Assert.Contains("http_server_active_requests", body);
+        Assert.Contains("http_response_status_code", body);
+        Assert.Contains("dotnet_gc_last_collection_heap_size_bytes", body);
         Assert.Contains("dotnet_thread_pool_thread_count", body);
         Assert.Contains("service_name=\"users-service\"", body);
     }
