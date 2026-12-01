@@ -6,7 +6,7 @@ using MiddleCsharp.Users.Application;
 using MiddleCsharp.Users.Infrastructure;
 using MiddleCsharp.Users.Presentation.Filters;
 using MiddleCsharp.Users.Presentation.Middleware;
-using MiddleCsharp.Users.Presentation.Observability;
+using MiddleCsharp.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
 

@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -52,6 +52,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiddleCsharp.Events.Tests", "tests\MiddleCsharp.Events.Tests\MiddleCsharp.Events.Tests.csproj", "{06993338-8664-4CB7-A9E6-378699B0BEFF}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiddleCsharp.Bookings.Tests", "tests\MiddleCsharp.Bookings.Tests\MiddleCsharp.Bookings.Tests.csproj", "{876C6C98-1717-42F7-878B-86369121C13F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiddleCsharp.Observability", "src\Shared\MiddleCsharp.Observability\MiddleCsharp.Observability.csproj", "{F269F46B-241E-4103-9AF5-7C56629B863D}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -279,6 +281,18 @@ Global
 		{876C6C98-1717-42F7-878B-86369121C13F}.Release|x64.Build.0 = Release|Any CPU
 		{876C6C98-1717-42F7-878B-86369121C13F}.Release|x86.ActiveCfg = Release|Any CPU
 		{876C6C98-1717-42F7-878B-86369121C13F}.Release|x86.Build.0 = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|x64.Build.0 = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Debug|x86.Build.0 = Debug|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|x64.ActiveCfg = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|x64.Build.0 = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|x86.ActiveCfg = Release|Any CPU
+		{F269F46B-241E-4103-9AF5-7C56629B863D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -307,5 +321,6 @@ Global
 		{5E6EB453-0509-4091-995D-82952D51657C} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{06993338-8664-4CB7-A9E6-378699B0BEFF} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{876C6C98-1717-42F7-878B-86369121C13F} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{F269F46B-241E-4103-9AF5-7C56629B863D} = {C8E42992-5E42-0C2B-DBFE-AA848D06431C}
 	EndGlobalSection
 EndGlobal

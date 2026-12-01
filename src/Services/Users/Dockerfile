@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Copy the project files first so the restore layer is reused while only code changes.
+COPY src/Shared/MiddleCsharp.Observability/MiddleCsharp.Observability.csproj src/Shared/MiddleCsharp.Observability/
 COPY src/Services/Users/MiddleCsharp.Users.Domain/MiddleCsharp.Users.Domain.csproj src/Services/Users/MiddleCsharp.Users.Domain/
 COPY src/Services/Users/MiddleCsharp.Users.Application/MiddleCsharp.Users.Application.csproj src/Services/Users/MiddleCsharp.Users.Application/
 COPY src/Services/Users/MiddleCsharp.Users.Infrastructure/MiddleCsharp.Users.Infrastructure.csproj src/Services/Users/MiddleCsharp.Users.Infrastructure/

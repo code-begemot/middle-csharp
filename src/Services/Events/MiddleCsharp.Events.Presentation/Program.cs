@@ -7,8 +7,8 @@ using MiddleCsharp.Events.Infrastructure;
 using MiddleCsharp.Events.Presentation.Authentication;
 using MiddleCsharp.Events.Presentation.Filters;
 using MiddleCsharp.Events.Presentation.Middleware;
-using MiddleCsharp.Events.Presentation.Observability;
 using MiddleCsharp.Events.Presentation.Swagger;
+using MiddleCsharp.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
 

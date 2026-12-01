@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using MiddleCsharp.Events.Presentation.Observability;
+using MiddleCsharp.Observability;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;

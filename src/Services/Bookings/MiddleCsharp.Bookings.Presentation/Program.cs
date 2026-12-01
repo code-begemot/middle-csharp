@@ -7,8 +7,8 @@ using MiddleCsharp.Bookings.Infrastructure;
 using MiddleCsharp.Bookings.Presentation.Authentication;
 using MiddleCsharp.Bookings.Presentation.Filters;
 using MiddleCsharp.Bookings.Presentation.Middleware;
-using MiddleCsharp.Bookings.Presentation.Observability;
 using MiddleCsharp.Bookings.Presentation.Swagger;
+using MiddleCsharp.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
 

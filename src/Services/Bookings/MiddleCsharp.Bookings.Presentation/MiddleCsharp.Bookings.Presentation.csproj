@@ -9,19 +9,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageReference Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.21.0-beta.1" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.21.0-beta.2" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-    <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
-    <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\MiddleCsharp.Observability\MiddleCsharp.Observability.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Application\MiddleCsharp.Bookings.Application.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Domain\MiddleCsharp.Bookings.Domain.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Infrastructure\MiddleCsharp.Bookings.Infrastructure.csproj" />

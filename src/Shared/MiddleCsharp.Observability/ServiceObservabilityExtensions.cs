@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -5,9 +8,9 @@ using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
 
-namespace MiddleCsharp.Bookings.Presentation.Observability;
+namespace MiddleCsharp.Observability;
 
-internal static class ServiceObservabilityExtensions
+public static class ServiceObservabilityExtensions
 {
     public static WebApplicationBuilder AddServiceObservability(
         this WebApplicationBuilder builder,
