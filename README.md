@@ -212,10 +212,10 @@ docker compose down -v
 
 - **Трейсы.** Входящие HTTP-запросы (`AddAspNetCoreInstrumentation`), исходящие HTTP-запросы (`AddHttpClientInstrumentation`) и SQL-запросы EF Core (`AddEntityFrameworkCoreInstrumentation`). Экспорт — OTLP gRPC в Jaeger. Имена ресурсов: `users-service`, `events-service`, `bookings-service`. В SQL-спанах заполняется `db.statement`, поэтому запрос виден в Jaeger.
 - **Метрики.** ASP.NET Core: гистограмма `http_server_request_duration_seconds` (в Prometheus это серии `_bucket`, `_sum` и `_count`; отдельной серии с именем без суффикса нет), `http_server_active_requests` и label `http_response_status_code` на метриках запросов. Рантайм .NET: `dotnet_gc_last_collection_heap_size_bytes`, `dotnet_thread_pool_thread_count` и остальные `dotnet_*`. Экспорт — Prometheus по `/metrics`; атрибут ресурса `service.name` добавлен как label `service_name`.
-- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@l` (уровень), `@mt` (сообщение), `SourceContext` и `service_name`. HTTP-запросы логируются через `UseSerilogRequestLogging`, который добавляет `RequestId`, а при активном трейсе — `TraceId` и `SpanId`: по ним строка журнала ищется в Jaeger. Обращения к `/metrics` выводятся на уровне `Debug` и не засоряют журнал. Пример строки:
+- **Логи.** Serilog с `CompactJsonFormatter`: каждая строка — самостоятельный JSON-объект с `@t` (время), `@mt` (сообщение), `@r` (отформатированные значения шаблона), `SourceContext` и `service_name`. Поле `@l` пишется только для уровней кроме `Information`, поэтому у обычного request-лога его нет. HTTP-запросы логируются через `UseSerilogRequestLogging`, который получает логгер текущего хоста из DI; `Enrich.FromLogContext` добавляет `RequestId` и `ConnectionId` из scope ASP.NET Core, а `CompactJsonFormatter` — `@tr` и `@sp` при активном трейсе. По `@tr`/`@sp` строка журнала ищется в Jaeger, по `RequestId` — в журнале. Обращения к `/metrics` выводятся на уровне `Debug` и отфильтровываются минимальным уровнем `Information`, поэтому не засоряют журнал. Пример реальной строки:
 
   ```json
-  {"@t":"2026-12-01T10:15:30.1234567Z","@l":"Information","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":12.3456,"RequestId":"0HN7A1B2C3D4E:00000002","TraceId":"0af7651916cd43dd8448eb211c80319c","SpanId":"b7ad6b7169203331","service_name":"events-service"}
+  {"@t":"2026-12-01T18:26:20.1503187Z","@mt":"HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms","@r":["1323.4758"],"@tr":"62fa7bd34a6a8f9d04bf4202b5ecfd58","@sp":"194e4b25dce2660e","RequestMethod":"GET","RequestPath":"/events","StatusCode":200,"Elapsed":1323.475823,"SourceContext":"Serilog.AspNetCore.RequestLoggingMiddleware","RequestId":"0HNQFR29C6CJ7:00000001","ConnectionId":"0HNQFR29C6CJ7","service_name":"events-service"}
   ```
 
 ### Запуск и проверка
@@ -534,7 +534,7 @@ dotnet test
 - `MiddleCsharp.Bookings.Tests` — домен брони, создание/отмена/лимит, `BookingProcessor`, outbox worker и публикация, обработка `BookingRejected`, HTTP-края, middleware ошибок, `/metrics`;
 - `MiddleCsharp.IntegrationTests` — PostgreSQL в Testcontainers, три отдельные БД, репозитории (включая сортировку топ-10 по проценту продаж), `booking_reservations` (включая отказ по неизвестному событию и идемпотентность на реальных ограничениях PostgreSQL), `outbox_messages`, миграции и проверка схемы через `information_schema`; Redis в Testcontainers — реальные запись, чтение, удаление и TTL `RedisCache`.
 
-Тесты `/metrics` проверяют не только заголовок и статус: в теле есть `http_server_request_duration_seconds_count`, `http_server_request_duration_seconds_bucket`, `http_server_active_requests`, label `http_response_status_code`, `dotnet_gc_last_collection_heap_size_bytes`, `dotnet_thread_pool_thread_count` и label `service_name` с именем сервиса. Это ровно те имена, на которые опираются запросы панелей дашборда, поэтому переименование инструмента или потеря метки уронят `dotnet test`, а не оставят панель пустой.
+Тесты `/metrics` проверяют не только заголовок и статус: в теле есть `http_server_request_duration_seconds_count`, `http_server_request_duration_seconds_bucket`, `http_server_active_requests`, label `http_response_status_code`, `dotnet_gc_last_collection_heap_size_bytes`, `dotnet_thread_pool_thread_count` и label `service_name` с именем сервиса именно в серии `http_server_request_duration_seconds_count{...}`. Это ровно те имена, на которые опираются запросы панелей дашборда, поэтому переименование инструмента или потеря метки уронят `dotnet test`, а не оставят панель пустой. Отдельные тесты поднимают хост с Serilog-sink и проверяют, что HTTP-запрос действительно пишет request-событие с `RequestMethod`, `StatusCode` и `service_name`.
 
 Интеграционные тесты поднимают Docker-контейнер, поэтому для полного `dotnet test` Docker должен быть запущен. Только быстрые тесты:
 
@@ -582,8 +582,8 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 - **Prometheus exporter — тоже beta-пакет.** Стабильной версии `OpenTelemetry.Exporter.Prometheus.AspNetCore` нет; выбран `1.21.0-beta.1`, совместимый с остальными пакетами 1.21.0.
 - **Prometheus получает `service_name` как label.** Новые версии экспортёра не копируют resource-атрибуты в метки; `ResourceConstantLabels` включает только `service.name`, чтобы не раздувать кардинальность.
 - **Serilog заменяет стандартный консольный логгер.** `CompactJsonFormatter` выбран по заданию; `ReadFrom.Configuration` оставляет уровни в `appsettings.json`, а `Enrich.WithProperty("service_name", ...)` добавляет источник в каждую строку.
-- **Статический `Log.Logger` намеренно не перехватывается.** `preserveStaticLogger: true`: тесты поднимают несколько хостов в одном процессе, и закрытие общего статического логгера при остановке одного хоста ломало бы журнал остальных.
-- **Запросы к `/metrics` не попадают в request-логи.** `GetLevel` возвращает `Debug` для этого пути; метрики скрейпа всё равно видны в Prometheus, но журнал не разрастается.
+- **Статический `Log.Logger` намеренно не перехватывается.** `preserveStaticLogger: true`: тесты поднимают несколько хостов в одном процессе, и закрытие общего статического логгера при остановке одного хоста ломало бы журнал остальных. Чтобы флаг не глушил HTTP-логи, `UseSerilogRequestLogging` получает логгер текущего хоста из DI (`app.Services.GetRequiredService<Serilog.ILogger>()`), а не через статический `Log.ForContext`.
+- **Запросы к `/metrics` не попадают в request-логи.** `GetLevel` возвращает `Debug` для этого пути, а минимальный уровень Serilog — `Information`; метрики скрейпа всё равно видны в Prometheus, но журнал не разрастается.
 - **Скрейпы `/metrics` не попадают в HTTP-метрики.** `MapPrometheusScrapingEndpoint().DisableHttpMetrics()`: иначе каждый скрейп раз в 15 секунд добавлял бы запрос в RPS, error rate и латентность, которые показывает дашборд.
 - **Уровни логирования задаёт только Serilog.** Секция `Logging` из `appsettings.json` удалена: при `UseSerilog` она продолжала фильтровать события и дублировала `Serilog:MinimumLevel`.
 - **Grafana провижинится файлами.** Datasource и dashboard описаны в `grafana/provisioning`; JSON дашборда лежит в репозитории.
@@ -592,7 +592,7 @@ dotnet test tests/MiddleCsharp.Bookings.Tests/MiddleCsharp.Bookings.Tests.csproj
 
 ## Осознанно вне рамок
 
-- централизованный сбор и поиск логов (Loki/ELK): `TraceId` в JSON уже есть, но общей системы, где по нему ищут между сервисами, нет;
+- централизованный сбор и поиск логов (Loki/ELK): `@tr` и `@sp` в JSON уже есть, но общей системы, где по ним ищут между сервисами, нет;
 - alerting, SLO и дежурные уведомления;
 - sampling, tail-based sampling и ограничение объёма трейсов;
 - отдельная инструментация Kafka, Redis и Kestrel;
