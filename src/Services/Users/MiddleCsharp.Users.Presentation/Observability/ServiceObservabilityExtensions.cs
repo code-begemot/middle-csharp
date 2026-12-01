@@ -73,7 +73,7 @@ internal static class ServiceObservabilityExtensions
                     : LogEventLevel.Information;
         });
 
-        app.MapPrometheusScrapingEndpoint();
+        app.MapPrometheusScrapingEndpoint().DisableHttpMetrics();
 
         return app;
     }
