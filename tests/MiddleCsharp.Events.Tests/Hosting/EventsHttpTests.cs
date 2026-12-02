@@ -168,6 +168,43 @@ public sealed class EventsHttpTests : IClassFixture<EventsApplicationFactory>
         }));
     }
 
+    [Fact]
+    public async Task Metrics_AreExposedInPrometheusFormat()
+    {
+        // Arrange: one HTTP request so the server metrics contain a sample, and a
+        // blocking collection so the runtime publishes the "last collection" gauges.
+        await _client.GetAsync("/swagger/v1/swagger.json");
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+
+        // Act
+        var response = await _client.GetAsync("/metrics");
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("text/plain", response.Content.Headers.ContentType?.MediaType);
+
+        var body = await response.Content.ReadAsStringAsync();
+        // Every name below backs a Grafana dashboard query, so renaming an
+        // instrument or dropping a label must fail this test.
+        Assert.Contains("http_server_request_duration_seconds_count", body);
+        Assert.Contains("http_server_request_duration_seconds_bucket", body);
+        Assert.Contains("http_server_active_requests", body);
+        Assert.Contains("http_response_status_code", body);
+        Assert.Contains("dotnet_gc_last_collection_heap_size_bytes", body);
+        Assert.Contains("dotnet_thread_pool_thread_count", body);
+        Assert.True(
+            HasMetricWithLabel(
+                body,
+                "http_server_request_duration_seconds_count",
+                "service_name=\"events-service\""),
+            "http_server_request_duration_seconds_count must carry the service_name label.");
+    }
+
+    private static bool HasMetricWithLabel(string body, string metricName, string label) =>
+        body.Split('\n').Any(line =>
+            line.StartsWith(metricName + "{", StringComparison.Ordinal) &&
+            line.Contains(label, StringComparison.Ordinal));
+
     private static bool HasSecurity(JsonElement root, string path, string method) =>
         root.GetProperty("paths")
             .GetProperty(path)

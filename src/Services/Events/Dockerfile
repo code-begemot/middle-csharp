@@ -3,6 +3,7 @@ WORKDIR /src
 
 # Copy the project files first so the restore layer is reused while only code changes.
 COPY src/Shared/MiddleCsharp.Contracts/MiddleCsharp.Contracts.csproj src/Shared/MiddleCsharp.Contracts/
+COPY src/Shared/MiddleCsharp.Observability/MiddleCsharp.Observability.csproj src/Shared/MiddleCsharp.Observability/
 COPY src/Services/Events/MiddleCsharp.Events.Domain/MiddleCsharp.Events.Domain.csproj src/Services/Events/MiddleCsharp.Events.Domain/
 COPY src/Services/Events/MiddleCsharp.Events.Application/MiddleCsharp.Events.Application.csproj src/Services/Events/MiddleCsharp.Events.Application/
 COPY src/Services/Events/MiddleCsharp.Events.Infrastructure/MiddleCsharp.Events.Infrastructure.csproj src/Services/Events/MiddleCsharp.Events.Infrastructure/

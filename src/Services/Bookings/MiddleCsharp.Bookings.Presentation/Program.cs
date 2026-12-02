@@ -8,8 +8,11 @@ using MiddleCsharp.Bookings.Presentation.Authentication;
 using MiddleCsharp.Bookings.Presentation.Filters;
 using MiddleCsharp.Bookings.Presentation.Middleware;
 using MiddleCsharp.Bookings.Presentation.Swagger;
+using MiddleCsharp.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceObservability("bookings-service");
 
 var problemJsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {
@@ -74,6 +77,7 @@ var app = builder.Build();
 
 await app.Services.MigrateDatabaseAsync();
 
+app.UseServiceObservability();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages();
 

@@ -32,7 +32,8 @@ public sealed class EventsWithoutRedisApplicationFactory : WebApplicationFactory
                 ["Jwt:Audience"] = TestJwt.Audience,
                 ["Kafka:BootstrapServers"] = "localhost:9092",
                 ["Kafka:ConsumerGroup"] = "events-tests",
-                ["Redis:ConnectionString"] = $"127.0.0.1:{RedisPort}"
+                ["Redis:ConnectionString"] = $"127.0.0.1:{RedisPort}",
+                ["Otlp:Endpoint"] = string.Empty
             });
         });
 

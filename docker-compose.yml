@@ -121,6 +121,7 @@ services:
       Jwt__Audience: MiddleCsharp.Client
       AdminSeed__Login: admin
       AdminSeed__Password: ${ADMIN_SEED_PASSWORD:?set ADMIN_SEED_PASSWORD in .env}
+      Otlp__Endpoint: http://jaeger:4317
     ports:
       - "5101:8080"
     depends_on:
@@ -143,6 +144,7 @@ services:
       Kafka__BootstrapServers: kafka:29092
       Kafka__ConsumerGroup: events-service
       Redis__ConnectionString: redis:6379
+      Otlp__Endpoint: http://jaeger:4317
     ports:
       - "5102:8080"
     depends_on:
@@ -168,6 +170,7 @@ services:
       Jwt__Audience: MiddleCsharp.Client
       Kafka__BootstrapServers: kafka:29092
       Kafka__ConsumerGroup: bookings-service
+      Otlp__Endpoint: http://jaeger:4317
     ports:
       - "5103:8080"
     depends_on:
@@ -176,7 +179,48 @@ services:
       kafka:
         condition: service_healthy
 
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: middle-csharp-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - users-service
+      - events-service
+      - bookings-service
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.56
+    container_name: middle-csharp-jaeger
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # UI
+      - "4317:4317"     # OTLP gRPC
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: middle-csharp-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
 volumes:
   users-db-data:
   events-db-data:
   bookings-db-data:
+  prometheus-data:
+  grafana-data:

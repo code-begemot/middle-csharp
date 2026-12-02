@@ -8,8 +8,11 @@ using MiddleCsharp.Events.Presentation.Authentication;
 using MiddleCsharp.Events.Presentation.Filters;
 using MiddleCsharp.Events.Presentation.Middleware;
 using MiddleCsharp.Events.Presentation.Swagger;
+using MiddleCsharp.Observability;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceObservability("events-service");
 
 var problemJsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {
@@ -74,6 +77,7 @@ var app = builder.Build();
 
 await app.Services.MigrateDatabaseAsync();
 
+app.UseServiceObservability();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseStatusCodePages();
 

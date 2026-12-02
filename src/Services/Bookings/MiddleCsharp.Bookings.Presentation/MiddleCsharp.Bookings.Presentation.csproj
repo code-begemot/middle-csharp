@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\MiddleCsharp.Observability\MiddleCsharp.Observability.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Application\MiddleCsharp.Bookings.Application.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Domain\MiddleCsharp.Bookings.Domain.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Bookings.Infrastructure\MiddleCsharp.Bookings.Infrastructure.csproj" />

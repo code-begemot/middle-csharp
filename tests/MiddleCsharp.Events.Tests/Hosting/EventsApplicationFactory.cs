@@ -26,7 +26,9 @@ public sealed class EventsApplicationFactory : WebApplicationFactory<Program>
                 ["Jwt:Issuer"] = TestJwt.Issuer,
                 ["Jwt:Audience"] = TestJwt.Audience,
                 ["Kafka:BootstrapServers"] = "localhost:9092",
-                ["Kafka:ConsumerGroup"] = "events-tests"
+                ["Kafka:ConsumerGroup"] = "events-tests",
+                // No Jaeger in unit tests; metrics and /metrics stay enabled.
+                ["Otlp:Endpoint"] = string.Empty
             });
         });
 

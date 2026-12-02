@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\MiddleCsharp.Observability\MiddleCsharp.Observability.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Users.Application\MiddleCsharp.Users.Application.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Users.Domain\MiddleCsharp.Users.Domain.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Users.Infrastructure\MiddleCsharp.Users.Infrastructure.csproj" />

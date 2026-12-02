@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\MiddleCsharp.Observability\MiddleCsharp.Observability.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Events.Application\MiddleCsharp.Events.Application.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Events.Domain\MiddleCsharp.Events.Domain.csproj" />
     <ProjectReference Include="..\MiddleCsharp.Events.Infrastructure\MiddleCsharp.Events.Infrastructure.csproj" />
